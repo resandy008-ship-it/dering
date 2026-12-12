@@ -140,9 +140,19 @@ def speak_ready(text, sent, emit):
         piece = text[i:j + 1].strip()
         if piece.upper().startswith("FORWARD"):
             return j + 1, True
+        piece = speakable(piece)
         if piece:
             emit(piece)
         i = j + 1
+
+
+def speakable(text):
+    """What the phone's voice can read: on a test call (2026-12-13) it went silent at '@bakeryana' three times."""
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"@(\w)", r"\1", text)  # @bakeryana -> bakeryana
+    text = re.sub(r"\s*[\u2014\u2013]\s*", ", ", text)  # dashes read as pauses
+    text = re.sub(r"[*_#`~|<>\[\]{}]", "", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def warm(call):
