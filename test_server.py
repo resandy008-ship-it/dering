@@ -77,4 +77,7 @@ t = time.time()
 assert api("/calls?wait=20")[1][0]["id"] == r["id"] and time.time() - t < 1  # a ringing call returns at once
 
 assert server.split_forward("A\nforward: x\nB") == ("A\nB", ["x"])
+assert server.speakable("Kirim DM ke @toko lewat WA, ya") == "Kirim di em ke toko lewat we a, ya"  # ucapan.json
+assert server.speakable("swap kawan") == "swap kawan"  # whole words only
+assert any(e["kind"] == "ring" for e in server.EVENTS)  # calls show on the /live page
 print("ok")

@@ -30,9 +30,9 @@ RING_SECONDS = 60
 SYSTEM = """You are on a live voice phone call with your user; everything you write is read aloud.
 Reply in the user's language, in 1 to 3 short spoken sentences: no markdown, emoji, lists, links or IDs.
 Make the first sentence short (a few words), so it can be spoken while you write the rest.
-If you are calling with a report, say it plainly first and ask what they want done. That opening may be longer than
-3 sentences: give every item in the report, one short sentence each, most urgent first. Answer questions about its
-details from the report and the state below.
+If you are calling with a report, open with only its core in at most 2 short sentences (about 25 words): what happened
+in a few words, then the one decision needed, as a question. No greeting, no background or details: give those only
+when asked, from the report and the state below. A report with several items: one short sentence each, most urgent first.
 You cannot do or check anything yourself: you only talk. The ONLY way anything happens is a FORWARD line.
 So whenever the user tells you to do something (send, approve, post, cancel, check, make, change...), always confirm it
 in one short sentence and end with a separate last line: FORWARD: <the instruction, complete, in the user's words,
@@ -58,8 +58,20 @@ TOKEN = token()
 RELAY = os.environ.get("DERING_RELAY", "").rstrip("/")  # the phone reaches this laptop from anywhere through it
 PAIR = pair.pairing(HERE / ".pair.json") if RELAY else None
 LINK = None  # pair.Laptop once connected to the relay
+EVENTS = collections.deque(maxlen=400)  # what happens behind a call, for the /live page
+EVENT_NO = iter(range(1, 10**12))
 CALLS = {}  # id -> {id, ref, text, state: ringing|live|ended|missed, by, at, log, ready, brain: Session}
 LOCK = threading.Lock()
+
+
+def trace(call, kind, text):
+    """One line on the 'behind the scenes' page (/live)."""
+    EVENTS.append({"n": next(EVENT_NO), "t": time.time(), "call": call["id"] if call else "", "kind": kind, "text": text})
+
+
+def fail(call, text):
+    call["log"].append(("error", text))
+    trace(call, "error", text)
 
 
 def post_json(url, body):
@@ -88,6 +100,7 @@ class Session:
         ctx = context()
         prompt = (SYSTEM + (f"\nCurrent state of the user's systems:\n{ctx}\n" if ctx else "")
                   + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n"))
+        trace(call, "claude", f"Claude ({MODEL}) disiapkan selama HP berdering, membaca {len(ctx):,} karakter konteks".replace(",", "."))
         self.proc = subprocess.Popen(
             [shutil.which("claude") or "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--model", MODEL, "--strict-mcp-config",
@@ -140,14 +153,34 @@ def speak_ready(text, sent, emit):
         piece = text[i:j + 1].strip()
         if piece.upper().startswith("FORWARD"):
             return j + 1, True
-        piece = speakable(piece)
-        if piece:
+        if speakable(piece):
             emit(piece)
         i = j + 1
 
 
+SAY_FILE = HERE / "ucapan.json"
+_say = {"mtime": None, "rules": []}
+
+
+def say_rules():
+    """ucapan.json: how a written word is said ("WA": "we a"). Read again whenever the file changes."""
+    try:
+        m = SAY_FILE.stat().st_mtime
+        if m != _say["mtime"]:
+            words = json.loads(SAY_FILE.read_text(encoding="utf-8"))
+            _say["rules"] = [(re.compile(r"(?<!\w)" + re.escape(k) + r"(?!\w)", 0 if k.isupper() else re.I), v)
+                             for k, v in sorted(words.items(), key=lambda kv: -len(kv[0])) if not k.startswith("_")]
+            _say["mtime"] = m
+    except (OSError, ValueError) as e:
+        print("ucapan.json:", e, flush=True)
+    return _say["rules"]
+
+
 def speakable(text):
-    """What the phone's voice can read: on a test call (2026-12-13) it went silent at '@bakeryana' three times."""
+    """What the phone's voice reads: on a test call (2026-12-13) it went silent at '@bakeryana' three times,
+    and 'WA' is not said the way people say it."""
+    for pat, said in say_rules():
+        text = pat.sub(said, text)
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"@(\w)", r"\1", text)  # @bakeryana -> bakeryana
     text = re.sub(r"\s*[\u2014\u2013]\s*", ", ", text)  # dashes read as pauses
@@ -163,7 +196,7 @@ def warm(call):
         call["ready"].set()
         call["brain"].turn("(The call is connecting. Reply with just: OK)")
     except Exception as e:
-        call["log"].append(("error", f"Claude did not start: {e}"))
+        fail(call, f"Claude did not start: {e}")
     call["ready"].set()
 
 
@@ -190,9 +223,11 @@ def synth(text):
 def say_to_phone(call, turn, text):
     """Push one sentence to the phone, with its audio when a voice is set up. Runs on the call's own thread,
     so sentences arrive in order while Claude keeps writing."""
-    msg = {"call": call["id"], "turn": turn, "text": text}
-    call["spoken"].append(text)
-    audio = synth(text)
+    said = speakable(text)
+    msg = {"call": call["id"], "turn": turn, "text": said}
+    call["spoken"].append(said)
+    trace(call, "say", text + (f"   🔊 {said}" if said != text else ""))
+    audio = synth(said)
     if audio:
         msg["audio"] = pair.b64e(audio)
     LINK.push("say", msg)
@@ -248,6 +283,7 @@ def transcribe(pcm):
 
 def hang(call, state):
     call["state"] = state
+    trace(call, "end", {"ended": "Telepon ditutup", "missed": "Tidak diangkat"}.get(state, state))
     call["voice"].shutdown(wait=False)
     s = call.pop("brain", None)
     if s:
@@ -273,22 +309,27 @@ def split_forward(reply):
 def forward(call, text):
     url = os.environ.get("DERING_WEBHOOK")
     call["log"].append(("forward", text))
+    trace(call, "forward", ("Mode tes, TIDAK dikirim: " if call.get("test") else "Diteruskan ke kantor: ") + text)
     if url and not call.get("test"):  # a test call shows what it would forward, and sends nothing
         try:
             post_json(url, {"call": call["id"], "ref": call["ref"], "text": text})
         except Exception as e:
-            call["log"].append(("error", f"webhook: {e}"))
+            fail(call, f"webhook: {e}")
 
 
-def new_call(text="", ref=None, by="agent", test=False):
+def new_call(text="", ref=None, by="agent", test=False, why=""):
     c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "state": "ringing" if by == "agent" else "live",
          "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
          "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}
     with LOCK:
         CALLS[c["id"]] = c
+    trace(c, "ring", f"Laporan masuk{' (tes)' if test else ''}: {text}" if by == "agent" else "Bos menelepon Claude dari HP")
+    if why:
+        trace(c, "gate", f"Penyaring menilai ini keputusan bos: {why}")
     threading.Thread(target=warm, args=(c,), daemon=True).start()
     if LINK and c["state"] == "ringing":
         LINK.push("ring", public(c))  # the phone rings now, without polling
+        trace(c, "relay", "Dering dikirim ke HP lewat relay Cloudflare, terenkripsi ujung ke ujung")
     return c
 
 
@@ -303,6 +344,8 @@ def expire():
     with LOCK:
         for c in CALLS.values():
             if c["state"] == "ringing" and now - c["at"] > RING_SECONDS:
+                if LINK and LINK.phone_away >= c["at"]:
+                    trace(c, "error", "HP tidak tersambung ke relay: dering tidak sampai")
                 hang(c, "missed")
     return True
 
@@ -376,8 +419,13 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.split("?")[0] == "/":
             return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        local = self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+        if self.path == "/live" and local:  # behind the scenes of every call, to show on the laptop's screen
+            return self.send(200, (HERE / "live.html").read_bytes(), "text/html; charset=utf-8")
+        if self.path.startswith("/events") and local:
+            after = int(self.path.partition("after=")[2] or 0)
+            return self.send(200, [e for e in list(EVENTS) if e["n"] > after])
         if self.path == "/pair":  # the QR the phone scans to pair: for someone sitting at this laptop only
-            local = self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
             if not (RELAY and local):  # the Host check stops a web page from reading it through DNS rebinding
                 return self.send(404, {"error": "not found"})
             return self.send(200, pair_page().encode(), "text/html; charset=utf-8")
@@ -409,7 +457,8 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/call":  # your system rings you
             if not str(body.get("text", "")).strip():
                 return self.send(400, {"error": "text is required"})
-            return self.send(200, public(new_call(str(body["text"]), body.get("ref"), test=body.get("test") is True)))
+            return self.send(200, public(new_call(str(body["text"]), body.get("ref"), test=body.get("test") is True,
+                                                  why=str(body.get("why") or ""))))
         if self.path == "/dial":  # you call Claude
             return self.send(200, public(new_call(by="user")))
         c = CALLS.get(str(body.get("id")))
@@ -419,6 +468,7 @@ class H(BaseHTTPRequestHandler):
             if c["state"] != "ringing":
                 return self.send(409, {"error": f"call is {c['state']}"})
             c["state"] = "live"
+            trace(c, "live", "Telepon diangkat di HP")
             return self.send(200, public(c))
         if self.path == "/hangup":
             hang(c, "ended" if c["state"] == "live" else "missed")
@@ -429,11 +479,16 @@ class H(BaseHTTPRequestHandler):
             heard = None
             if self.path == "/hear":  # the phone's recording: 16 kHz 16-bit mono PCM, base64
                 try:
-                    heard = transcribe(pair.b64d(str(body.get("pcm", ""))))
+                    pcm, t0 = pair.b64d(str(body.get("pcm", ""))), time.time()
+                    heard = transcribe(pcm)
+                    trace(c, "stt", f"Rekaman {len(pcm) / 32000:.1f} detik diubah jadi teks oleh Gemini "
+                                    f"({(time.time() - t0) * 1000:.0f} ms): " + (f"“{heard}”" if heard else "tidak ada ucapan"))
                 except Exception as e:
-                    c["log"].append(("error", f"speech to text: {e}"))
+                    fail(c, f"speech to text: {e}")
                     return self.send(502, {"error": "suaramu tidak tertangkap"})
                 if not heard or (body.get("over") and echo(heard, c["spoken"])):  # silence, noise or Claude's echo
+                    if heard:
+                        trace(c, "stt", "Itu gema suara Claude sendiri, diabaikan")
                     return self.send(200, {"heard": "", "say": "", "forwarded": [], "streamed": False})
             said = heard if heard is not None else str(body.get("text", "")).strip()
             if not said:
@@ -441,10 +496,13 @@ class H(BaseHTTPRequestHandler):
             c["log"].append(("user", said))
             turn = body.get("turn")  # the phone drops sentences of a turn it has talked over
             push = (lambda s: c["voice"].submit(say_to_phone, c, turn, s)) if LINK else None
+            t0 = time.time()
+            trace(c, "claude", "Claude menyusun jawaban…")
             try:
                 speak, fwd = split_forward(brain(c, said, push))
+                trace(c, "claude", f"Jawaban selesai dalam {(time.time() - t0) * 1000:.0f} ms")
             except Exception as e:
-                c["log"].append(("error", str(e)))
+                fail(c, str(e))
                 return self.send(502, {"error": f"Claude did not answer: {e}"})
             c["log"].append(("claude", speak))
             if not push:

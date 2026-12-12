@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dering · di balik layar</title>
+<style>
+  :root { --bg: #0b0f14; --fg: #d7dde4; --dim: #6b7785; --line: #1c2530; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font: 17px/1.55 ui-monospace, "Cascadia Mono", Consolas, monospace; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 14px 22px 10px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 14px; }
+  header b { font-size: 20px; color: #fff; }
+  header span { color: var(--dim); font-size: 14px; }
+  #dot { width: 10px; height: 10px; border-radius: 50%; background: #3a4552; display: inline-block; }
+  #dot.on { background: #4ade80; box-shadow: 0 0 10px #4ade80; }
+  nav { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 22px; border-bottom: 1px solid var(--line); }
+  nav div { padding: 5px 11px; border: 1px solid var(--line); border-radius: 6px; color: var(--dim); font-size: 14px;
+    transition: all .25s; }
+  nav div.hot { color: #0b0f14; border-color: transparent; }
+  nav i { color: #3a4552; font-style: normal; align-self: center; }
+  main { flex: 1; overflow-y: auto; padding: 14px 22px 40px; }
+  .row { display: grid; grid-template-columns: 9.5em 7.5em 1fr; gap: 12px; padding: 2px 0; animation: in .3s; }
+  .row.gap { margin-top: 14px; border-top: 1px dashed var(--line); padding-top: 14px; }
+  .t { color: var(--dim); }
+  .k { font-weight: 700; }
+  .x { white-space: pre-wrap; word-break: break-word; }
+  .x .spoken { color: #fbbf24; }
+  #idle { color: var(--dim); }
+  @keyframes in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<header><span id="dot"></span><b>Dering · di balik layar</b><span>semua yang terjadi saat AI menelepon, langsung dari laptop</span></header>
+<nav id="flow"></nav>
+<main><div id="idle">Menunggu panggilan… (klik layar untuk layar penuh)</div><div id="log"></div></main>
+<script>
+const KINDS = {
+  ring:    ["LAPORAN",  "#60a5fa", "Laporan masuk"],
+  gate:    ["SARING",   "#c084fc", "Penyaring"],
+  relay:   ["RELAY",    "#22d3ee", "Relay terenkripsi"],
+  claude:  ["CLAUDE",   "#f472b6", "Claude"],
+  live:    ["HP",       "#4ade80", "HP diangkat"],
+  stt:     ["DENGAR",   "#a3e635", "Suara ke teks"],
+  say:     ["BICARA",   "#fbbf24", "Teks ke suara"],
+  forward: ["TERUSKAN", "#fb923c", "Ke kantor"],
+  end:     ["SELESAI",  "#94a3b8", "Selesai"],
+  error:   ["MASALAH",  "#f87171", null],
+};
+const flow = document.getElementById("flow"), log = document.getElementById("log"), main = document.querySelector("main");
+const steps = {};
+Object.entries(KINDS).filter(([, v]) => v[2]).forEach(([k, v], i) => {
+  if (i) flow.insertAdjacentHTML("beforeend", "<i>→</i>");
+  const d = document.createElement("div"); d.textContent = v[2]; flow.appendChild(d); steps[k] = d;
+});
+let after = 0, lastCall = "", hot;
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+function light(kind) {
+  if (hot) { hot.classList.remove("hot"); hot.style.background = ""; }
+  hot = steps[kind]; if (!hot) return;
+  hot.classList.add("hot"); hot.style.background = KINDS[kind][1];
+}
+function add(e) {
+  document.getElementById("idle").style.display = "none";
+  const [tag, color] = KINDS[e.kind] || [e.kind.toUpperCase(), "#d7dde4"];
+  const d = new Date(e.t * 1000);
+  const time = d.toLocaleTimeString("id-ID", { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0");
+  let text = esc(e.text);
+  text = text.replace(/   🔊 (.*)$/, ' <span class="spoken">🔊 dibaca: $1</span>');
+  const row = document.createElement("div");
+  row.className = "row" + (e.call !== lastCall && lastCall ? " gap" : "");
+  row.innerHTML = `<span class="t">${time}</span><span class="k" style="color:${color}">[${tag}]</span><span class="x">${text}</span>`;
+  log.appendChild(row); lastCall = e.call; light(e.kind);
+  main.scrollTop = main.scrollHeight;
+}
+async function poll() {
+  try {
+    const r = await fetch("/events?after=" + after);
+    const list = await r.json();
+    list.forEach(e => { add(e); after = e.n; });
+    document.getElementById("dot").className = "on";
+  } catch { document.getElementById("dot").className = ""; }
+  setTimeout(poll, 400);
+}
+document.body.addEventListener("click", () => document.fullscreenElement || document.documentElement.requestFullscreen().catch(() => {}));
+poll();
+</script>
+</body>
+</html>
