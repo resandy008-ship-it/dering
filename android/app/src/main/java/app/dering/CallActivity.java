@@ -311,7 +311,8 @@ public class CallActivity extends Activity {
                 over = talking;  // started while Claude talked: may be its echo, the laptop checks
                 h.post(() -> status.setText("🎙️ …"));
             }
-            if (vad.inSpeech() && vad.voicedMs() >= 300 && claudeTalking()) h.post(this::shush);  // you talk over Claude
+            // Talking over Claude stops it only once the laptop has heard real words (begin() on the reply): stopping on
+            // sound alone let a cough or Claude's own echo cut the report, and the rest of it then played with a gap.
             if (utt != null) {
                 boolean o = over;
                 h.post(() -> hear(utt, o));
