@@ -57,8 +57,11 @@ export class Room {
     if (typeof msg !== "string" || msg.length > MAX_FRAME) return;
     const from = this.state.getTags(ws)[0];
     const peers = this.state.getWebSockets(from === "laptop" ? "phone" : "laptop");
-    if (!peers.length && from === "phone") {
-      try { ws.send(JSON.stringify({ box: JSON.parse(msg).reply, offline: true })); } catch {}
+    if (!peers.length) {  // tell the sender nobody heard it: the phone's request fails fast, the laptop logs a lost ring
+      try {
+        const f = JSON.parse(msg);
+        ws.send(JSON.stringify(from === "phone" ? { box: f.reply, offline: true } : { box: f.box, offline: "phone" }));
+      } catch {}
       return;
     }
     for (const p of peers) try { p.send(msg); } catch {}

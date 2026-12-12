@@ -23,7 +23,7 @@ import android.widget.TextView;
 /** Home: pairing (scan the laptop's QR), the connection state, "call your agent", and the settings that make it ring. */
 public class MainActivity extends Activity {
     private EditText url, token;
-    private TextView status, overlayBtn, dndBtn;
+    private TextView status, overlayBtn, dndBtn, alwaysBtn;
     private View dot;
     private LinearLayout manual;
     private String note = "";
@@ -72,6 +72,8 @@ public class MainActivity extends Activity {
         TextView head = Ui.text(this, "PENGATURAN", 12, Ui.MUTED, true);
         head.setLetterSpacing(0.1f);
         root.addView(head, spaced(36));
+        alwaysBtn = link(root, "", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getPackageName()))));
         dndBtn = link(root, "", v -> dndMenu());
         overlayBtn = link(root, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()))));
@@ -102,8 +104,8 @@ public class MainActivity extends Activity {
         manual.addView(save, spaced(8));
         root.addView(manual);
 
-        TextView tip = Ui.text(this, "HP Xiaomi, Oppo, Vivo: izinkan juga Autostart dan matikan penghemat baterai untuk Dering, "
-                + "kalau tidak, telepon bisa tidak berdering.", 13, Ui.MUTED, false);
+        TextView tip = Ui.text(this, "HP Xiaomi, Oppo, Vivo, Realme: izinkan juga Autostart untuk Dering (Pengaturan > Aplikasi > Dering), "
+                + "dan kunci Dering di daftar aplikasi terbaru. Kalau tidak, sistem bisa mematikannya dan telepon tidak berdering.", 13, Ui.MUTED, false);
         root.addView(tip, spaced(28));
         setContentView(scroll);
 
@@ -226,6 +228,9 @@ public class MainActivity extends Activity {
         dot.setBackground(g);
         dndBtn.setText((quiet ? "🌙 " : "") + "Jangan ganggu\n" + Dnd.label(this)
                 + (quiet ? ". Telepon dari agent tidak berdering." : ". Ketuk untuk menyalakan."));
+        boolean free = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
+        alwaysBtn.setText((free ? "✓ " : "") + "Selalu siaga, seperti WhatsApp\n"
+                + (free ? "Penghemat baterai sudah tidak mematikan Dering." : "Ketuk lalu pilih Izinkan, supaya sistem tidak mematikan Dering."));
         boolean over = Settings.canDrawOverlays(this);
         overlayBtn.setText((over ? "✓ " : "") + "Layar telepon muncul saat HP dipakai\n"
                 + (over ? "Sudah diizinkan." : "Ketuk lalu izinkan \"Tampil di atas aplikasi lain\"."));

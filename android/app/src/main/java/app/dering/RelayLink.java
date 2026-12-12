@@ -2,6 +2,8 @@ package app.dering;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
 
 import org.json.JSONObject;
 
@@ -42,6 +44,8 @@ final class RelayLink extends WebSocketListener {
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
     private WebSocket sock;
     private volatile boolean keepOpen;
+    private volatile long lastPong;  // the relay answers every ping; silence means the socket died without telling us
+    private boolean watchingNetwork;
     volatile Consumer<JSONObject> onRing;     // a pushed call
     volatile Consumer<JSONObject> onSay;      // a sentence of Claude's reply, pushed as soon as it is written
     volatile Runnable onConnected;            // ask for calls that rang while we were away
@@ -51,14 +55,40 @@ final class RelayLink extends WebSocketListener {
         this.app = app;
         timer.scheduleWithFixedDelay(() -> {  // answered by the relay without waking it
             WebSocket s = sock;
-            if (s != null) s.send("ping");
-        }, 30, 30, TimeUnit.SECONDS);
+            if (s == null) return;
+            if (System.currentTimeMillis() - lastPong > 70_000) {  // half-open (e.g. after WiFi -> data): rings would be lost
+                s.cancel();
+                dropped(s, "relay tidak menjawab, menyambung ulang");
+                return;
+            }
+            s.send("ping");
+        }, 25, 25, TimeUnit.SECONDS);
     }
 
     /** The standby service keeps the link open (reconnecting after drops) so rings can arrive. */
     void keepOpen() {
         keepOpen = true;
         socket();
+        watchNetwork();
+    }
+
+    /** A new network (WiFi <-> mobile data) leaves the old socket dead: reconnect at once instead of in a minute. */
+    private synchronized void watchNetwork() {
+        if (watchingNetwork) return;
+        watchingNetwork = true;
+        try {
+            app.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                private boolean first = true;  // called at once for the current network
+
+                @Override
+                public void onAvailable(Network n) {
+                    if (first) { first = false; return; }
+                    reset();
+                }
+            });
+        } catch (Exception ignored) {
+            // without the callback the ping check still reconnects
+        }
     }
 
     /** After re-pairing: drop the socket to the old room and connect with the new settings. */
@@ -112,6 +142,7 @@ final class RelayLink extends WebSocketListener {
 
     @Override
     public void onOpen(WebSocket ws, Response response) {
+        lastPong = System.currentTimeMillis();
         state = "Tersambung lewat relay";
         Runnable r = onConnected;
         if (r != null) new Thread(r).start();
@@ -119,7 +150,10 @@ final class RelayLink extends WebSocketListener {
 
     @Override
     public void onMessage(WebSocket ws, String text) {
-        if ("pong".equals(text)) return;
+        if ("pong".equals(text)) {
+            lastPong = System.currentTimeMillis();
+            return;
+        }
         try {
             JSONObject f = new JSONObject(text);
             String box = f.optString("box");

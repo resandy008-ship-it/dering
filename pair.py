@@ -80,6 +80,7 @@ class Laptop:
         self.relay, self.room, self.key = relay.rstrip("/"), pair["room"], pair["key"]
         self.local, self.token, self.ringing = local, token, ringing  # ringing(): calls to push again after a reconnect
         self.sock, self.lock, self.seen = None, threading.Lock(), {}
+        self.phone_away = 0.0  # when the relay last said no phone was connected to get a push
 
     def send(self, box, obj):
         frame = json.dumps({"box": box, "m": seal(self.key, box, json.dumps(obj).encode())})
@@ -128,6 +129,13 @@ class Laptop:
                 return
 
     def _handle(self, text):
+        try:
+            if json.loads(text).get("offline") == "phone":
+                self.phone_away = time.time()
+                print(time.strftime("%H:%M:%S"), "relay: HP tidak tersambung, dering tidak sampai", flush=True)
+                return
+        except (ValueError, AttributeError):
+            return
         try:
             req = json.loads(unseal(self.key, "laptop", json.loads(text)["m"]))
         except (ValueError, KeyError, TypeError):

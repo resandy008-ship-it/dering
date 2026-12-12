@@ -344,7 +344,10 @@ b{{color:#F2F5FA}} small{{color:#8C97AD;max-width:560px;text-align:center}}</sty
 
 
 def public(c):
-    return {k: c[k] for k in ("id", "ref", "text", "state", "by", "at", "log")}
+    d = {k: c[k] for k in ("id", "ref", "text", "state", "by", "at", "log")}
+    if LINK and c["state"] in ("ringing", "missed") and LINK.phone_away >= c["at"]:  # the relay had no phone to ring
+        d["log"] = d["log"] + [("error", "HP tidak tersambung ke relay: dering tidak sampai")]
+    return d
 
 
 class H(BaseHTTPRequestHandler):

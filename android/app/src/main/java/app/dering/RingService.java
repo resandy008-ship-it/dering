@@ -32,6 +32,7 @@ public class RingService extends Service {
     static final String CH_SERVICE = "service", CH_CALLS = "calls", CH_MISSED = "missed";
     static final int ID_SERVICE = 1, ID_CALL = 2;
     static volatile String lastStatus = "Belum tersambung";
+    static volatile boolean alive;  // false again in a new process: the watchdog then restarts the service
 
     private volatile boolean running;
     private PowerManager.WakeLock wake;
@@ -71,6 +72,8 @@ public class RingService extends Service {
                 .build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(ID_SERVICE, n);
+        alive = true;
+        watchdog(this);
         if (!running) {
             running = true;
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dering:poll");
@@ -169,6 +172,17 @@ public class RingService extends Service {
         }
     }
 
+    /** Every 15 minutes (inexact, wakes the phone): restart the standby if the system killed it. Alarms are cleared by
+     *  an update, so this is set again on every start. */
+    static void watchdog(Context c) {
+        android.app.AlarmManager am = c.getSystemService(android.app.AlarmManager.class);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 9, new Intent(c, BootReceiver.class).setAction(BootReceiver.WATCHDOG),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        am.setInexactRepeating(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                android.os.SystemClock.elapsedRealtime() + android.app.AlarmManager.INTERVAL_FIFTEEN_MINUTES,
+                android.app.AlarmManager.INTERVAL_FIFTEEN_MINUTES, pi);
+    }
+
     static void stopRinging(Context c) {
         c.getSystemService(NotificationManager.class).cancel(ID_CALL);
     }
@@ -176,6 +190,7 @@ public class RingService extends Service {
     @Override
     public void onDestroy() {
         running = false;
+        alive = false;
         if (wake != null && wake.isHeld()) wake.release();
         super.onDestroy();
     }
