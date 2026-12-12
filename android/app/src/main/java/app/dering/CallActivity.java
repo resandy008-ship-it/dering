@@ -225,11 +225,6 @@ public class CallActivity extends Activity {
         live = true;
         am.setMode(AudioManager.MODE_IN_COMMUNICATION);
         route(false);
-        PowerManager pm = getSystemService(PowerManager.class);
-        if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
-            ear = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "dering:ear");
-            ear.acquire(60 * 60 * 1000L);
-        }
         breathe.end();
         swipe.setVisibility(View.GONE);
         end.setVisibility(View.VISIBLE);
@@ -259,12 +254,28 @@ public class CallActivity extends Activity {
     private void route(boolean toSpeaker) {
         speaker = toSpeaker;
         speakerBtn.set(toSpeaker);
+        earSensor(live && !toSpeaker);
         if (Build.VERSION.SDK_INT >= 31) {
             int want = toSpeaker ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
             for (AudioDeviceInfo d : am.getAvailableCommunicationDevices())
                 if (d.getType() == want) { am.setCommunicationDevice(d); return; }
         } else {
             am.setSpeakerphoneOn(toSpeaker);
+        }
+    }
+
+    /** Screen off when the phone is at your ear, only on the earpiece: on speaker you hold it away and look at it,
+     *  and a finger or a case near the sensor turned the screen off. */
+    private void earSensor(boolean on) {
+        if (on && ear == null) {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
+                ear = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "dering:ear");
+                ear.acquire(60 * 60 * 1000L);
+            }
+        } else if (!on && ear != null) {
+            if (ear.isHeld()) ear.release();
+            ear = null;
         }
     }
 
@@ -474,7 +485,7 @@ public class CallActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice(); else am.setSpeakerphoneOn(false);
             am.setMode(AudioManager.MODE_NORMAL);
         }
-        if (ear != null && ear.isHeld()) ear.release();
+        earSensor(false);
         status.setText(why);
         h.postDelayed(this::finish, 1200);
     }

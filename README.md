@@ -35,7 +35,8 @@ GitHub Actions builds the APK on every push to `android/`: download it from the 
    (The phone's camera app works too, as does pasting the setup link into the app's address field.)
 3. Allow the microphone, notifications, full-screen calls and "no battery optimisation". Under **Pengaturan**, allow
    "display over other apps" so the call screen also pops up while you are using the phone, and hide the
-   "Dering aktif" notification if you like: the app stays ready without it. On Xiaomi, Oppo and Vivo phones, also allow Autostart.
+   "Dering aktif" notification if you like: the app stays ready without it. **Jangan ganggu** silences calls for an hour,
+   until 07.00 or until you turn it off: they show as missed, and the server treats them as unanswered. On Xiaomi, Oppo and Vivo phones, also allow Autostart.
 
 The wake lock keeps the phone from sleeping, so expect extra battery use.
 

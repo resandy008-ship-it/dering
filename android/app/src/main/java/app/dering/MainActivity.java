@@ -23,7 +23,7 @@ import android.widget.TextView;
 /** Home: pairing (scan the laptop's QR), the connection state, "call your agent", and the settings that make it ring. */
 public class MainActivity extends Activity {
     private EditText url, token;
-    private TextView status, overlayBtn;
+    private TextView status, overlayBtn, dndBtn;
     private View dot;
     private LinearLayout manual;
     private String note = "";
@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
         TextView head = Ui.text(this, "PENGATURAN", 12, Ui.MUTED, true);
         head.setLetterSpacing(0.1f);
         root.addView(head, spaced(36));
+        dndBtn = link(root, "", v -> dndMenu());
         overlayBtn = link(root, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()))));
         link(root, "Sembunyikan notifikasi \"Dering aktif\"\nDering tetap siaga walau notifikasinya dimatikan.", v -> {
@@ -109,6 +110,21 @@ public class MainActivity extends Activity {
         handleSetupLink(getIntent());
         if (Api.configured(this)) RingService.start(this);
         tick();
+    }
+
+    /** Jangan ganggu, like a phone's: for an hour, until the morning, or until turned off. */
+    private void dndMenu() {
+        String[] items = {"1 jam", "Sampai besok pagi (07.00)", "Sampai aku matikan", "Matikan jangan ganggu"};
+        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Jangan ganggu")
+                .setItems(items, (d, which) -> {
+                    long now = System.currentTimeMillis();
+                    Dnd.set(this, which == 0 ? now + 60 * 60 * 1000L : which == 1 ? Dnd.morning() : which == 2 ? Dnd.FOREVER : 0);
+                    if (Api.configured(this)) RingService.start(this);  // the standby notification shows it
+                    h.removeCallbacksAndMessages(null);  // h only runs the status refresh
+                    tick();
+                })
+                .show();
     }
 
     private LinearLayout.LayoutParams spaced(int topDp) {
@@ -201,12 +217,15 @@ public class MainActivity extends Activity {
 
     private void tick() {
         String state = Api.relay(this) ? RelayLink.state : RingService.lastStatus;
-        boolean ok = state.startsWith("Tersambung");
-        status.setText(note + (ok ? "Aktif · tersambung ke laptop" : Api.configured(this) ? state : "Belum tersambung. Scan QR dari laptop."));
+        boolean ok = state.startsWith("Tersambung"), quiet = Dnd.on(this);
+        status.setText(note + (ok ? (quiet ? "Tersambung · jangan ganggu" : "Aktif · tersambung ke laptop")
+                : Api.configured(this) ? state : "Belum tersambung. Scan QR dari laptop."));
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
-        g.setColor(ok ? Ui.GREEN : Api.configured(this) ? 0xFFF59E0B : Ui.MUTED);
+        g.setColor(ok ? (quiet ? 0xFFA78BFA : Ui.GREEN) : Api.configured(this) ? 0xFFF59E0B : Ui.MUTED);
         dot.setBackground(g);
+        dndBtn.setText((quiet ? "🌙 " : "") + "Jangan ganggu\n" + Dnd.label(this)
+                + (quiet ? ". Telepon dari agent tidak berdering." : ". Ketuk untuk menyalakan."));
         boolean over = Settings.canDrawOverlays(this);
         overlayBtn.setText((over ? "✓ " : "") + "Layar telepon muncul saat HP dipakai\n"
                 + (over ? "Sudah diizinkan." : "Ketuk lalu izinkan \"Tampil di atas aplikasi lain\"."));

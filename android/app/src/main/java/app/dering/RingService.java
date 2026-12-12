@@ -29,7 +29,7 @@ import java.util.Set;
  * without stopping the service, so the app stays ready like a messenger does.
  */
 public class RingService extends Service {
-    static final String CH_SERVICE = "service", CH_CALLS = "calls";
+    static final String CH_SERVICE = "service", CH_CALLS = "calls", CH_MISSED = "missed";
     static final int ID_SERVICE = 1, ID_CALL = 2;
     static volatile String lastStatus = "Belum tersambung";
 
@@ -49,6 +49,7 @@ public class RingService extends Service {
         calls.enableVibration(true);
         calls.setVibrationPattern(new long[]{0, 800, 400, 800});
         nm.createNotificationChannel(calls);
+        nm.createNotificationChannel(new NotificationChannel(CH_MISSED, "Panggilan terlewat", NotificationManager.IMPORTANCE_LOW));
     }
 
     @Override
@@ -64,7 +65,7 @@ public class RingService extends Service {
         Notification n = new Notification.Builder(this, CH_SERVICE)
                 .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("Dering aktif")
-                .setContentText("Siap menerima telepon dari agent")
+                .setContentText(Dnd.on(this) ? "Jangan ganggu: " + Dnd.label(this).toLowerCase() : "Siap menerima telepon dari agent")
                 .setShowWhen(false)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .build();
@@ -121,6 +122,21 @@ public class RingService extends Service {
     }
 
     private void ring(JSONObject c) throws Exception {
+        if (Dnd.on(this)) {  // Jangan ganggu: no ring; a silent note, and the server marks the call missed
+            String id = c.getString("id");
+            new Thread(() -> {
+                try { Api.call(this, "/hangup", new JSONObject().put("id", id).toString()); } catch (Exception ignored) {}
+            }).start();
+            getSystemService(NotificationManager.class).notify(id.hashCode(), new Notification.Builder(this, CH_MISSED)
+                    .setSmallIcon(R.drawable.ic_call)
+                    .setContentTitle("Panggilan terlewat (jangan ganggu)")
+                    .setContentText(c.getString("text"))
+                    .setStyle(new Notification.BigTextStyle().bigText(c.getString("text")))
+                    .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                    .setAutoCancel(true)
+                    .build());
+            return;
+        }
         Intent i = new Intent(this, CallActivity.class)
                 .putExtra("id", c.getString("id"))
                 .putExtra("text", c.getString("text"))

@@ -32,7 +32,7 @@ Reply in the user's language, in 1 to 3 short spoken sentences: no markdown, emo
 Make the first sentence short (a few words), so it can be spoken while you write the rest.
 If you are calling with a report, say it plainly first and ask what they want done. That opening may be longer than
 3 sentences: give every item in the report, one short sentence each, most urgent first. Answer questions about its
-details from the report itself.
+details from the report and the state below.
 You cannot do or check anything yourself: you only talk. The ONLY way anything happens is a FORWARD line.
 So whenever the user tells you to do something (send, approve, post, cancel, check, make, change...), always confirm it
 in one short sentence and end with a separate last line: FORWARD: <the instruction, complete, in the user's words,
@@ -74,7 +74,7 @@ def context():
         return ""
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers={"X-Token": TOKEN}), timeout=10) as r:
-            return r.read().decode("utf-8", "replace")[:8000]
+            return r.read().decode("utf-8", "replace")[:40000]  # room for a whole project brief
     except Exception as e:
         return f"(context unavailable: {e})"
 
