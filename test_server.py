@@ -79,5 +79,6 @@ assert api("/calls?wait=20")[1][0]["id"] == r["id"] and time.time() - t < 1  # a
 assert server.split_forward("A\nforward: x\nB") == ("A\nB", ["x"])
 assert server.speakable("Kirim DM ke @toko lewat WA, ya") == "Kirim di em ke toko lewat we a, ya"  # ucapan.json
 assert server.speakable("swap kawan") == "swap kawan"  # whole words only
+assert server.speakable("Reel 2026-12-14 LULUS QC, UMKM") == "ril 14 Desember lulus kiu si, u em ka em"
 assert any(e["kind"] == "ring" for e in server.EVENTS)  # calls show on the /live page
 print("ok")

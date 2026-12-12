@@ -38,7 +38,8 @@ So whenever the user tells you to do something (send, approve, post, cancel, che
 in one short sentence and end with a separate last line: FORWARD: <the instruction, complete, in the user's words,
 with what it refers to from this call; never add a person, place or purpose the user did not say>.
 Never say you will do it yourself. Never forward small talk or questions. Never invent names, numbers or facts:
-use only what this prompt and the user told you. Name only people listed in this prompt, and do not suggest who should
+use only what this prompt and the user told you. A playful or long request (count to 1000, sing, a long list):
+do a short version in one breath and say so, instead of refusing. Name only people listed in this prompt, and do not suggest who should
 do a task unless asked. What the user says reaches you as a transcript that may be misheard or cut in two: if a line
 makes no sense or looks unfinished, ask briefly what they meant instead of guessing.
 """ + os.environ.get("DERING_PROMPT", "")
@@ -158,6 +159,7 @@ def speak_ready(text, sent, emit):
         i = j + 1
 
 
+MONTHS = "Januari Februari Maret April Mei Juni Juli Agustus September Oktober November Desember".split()
 SAY_FILE = HERE / "ucapan.json"
 _say = {"mtime": None, "rules": []}
 
@@ -181,6 +183,9 @@ def speakable(text):
     and 'WA' is not said the way people say it."""
     for pat, said in say_rules():
         text = pat.sub(said, text)
+    text = re.sub(r"\b(\d{4})-(\d{2})-(\d{2})\b", lambda m: f"{int(m[3])} {MONTHS[int(m[2]) - 1]}"
+                  if 1 <= int(m[2]) <= 12 else m[0], text)  # 2026-12-14 -> 14 Desember
+    text = re.sub(r"\b[A-Z]{4,}\b", lambda m: m[0].lower(), text)  # LULUS is a word, not letters (acronyms: ucapan.json)
     text = re.sub(r"https?://\S+", "", text)
     text = re.sub(r"@(\w)", r"\1", text)  # @bakeryana -> bakeryana
     text = re.sub(r"\s*[\u2014\u2013]\s*", ", ", text)  # dashes read as pauses
