@@ -1,0 +1,80 @@
+"""python test_server.py: the whole call flow with a fake Claude (no tokens) and a fake webhook."""
+import json, os, threading, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+os.environ["DERING_TOKEN"] = "test"
+got = []
+
+
+class Hook(BaseHTTPRequestHandler):
+    def do_POST(self):
+        assert self.headers["X-Token"] == "test"
+        got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.send_response(200); self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+hook = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+threading.Thread(target=hook.serve_forever, daemon=True).start()
+os.environ["DERING_WEBHOOK"] = f"http://127.0.0.1:{hook.server_port}/"
+
+import server  # noqa: E402  (env must be set first)
+
+server.brain = lambda call, said, on_sentence=None: "Siap, saya teruskan.\nFORWARD: kirim semua draf" if "kirim" in said else "Ada 2 draf menunggu."
+server.warm = lambda c: c["ready"].set()  # no real Claude in tests
+
+# sentences are spoken as soon as they are finished; a FORWARD line is never spoken
+spoken = []
+pos, muted = server.speak_ready("Halo Bos. Ada dua dra", 0, spoken.append)
+assert spoken == ["Halo Bos."] and not muted, spoken
+pos, muted = server.speak_ready("Halo Bos. Ada dua draf?! Siap.\nFORWARD: kirim\n", pos, spoken.append)
+assert spoken == ["Halo Bos.", "Ada dua draf?!", "Siap."] and muted, spoken
+srv = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_port}"
+
+
+def api(path, body=None, tok="test"):
+    req = urllib.request.Request(base + path, body and json.dumps(body).encode(), {"X-Token": tok})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        return e.code, json.load(e)
+
+
+assert api("/calls", tok="wrong")[0] == 401
+assert api("/call", {"text": " "})[0] == 400
+st, c = api("/call", {"text": "2 draf email menunggu", "ref": 42})
+assert st == 200 and c["state"] == "ringing"
+assert [x["id"] for x in api("/calls")[1]] == [c["id"]]
+assert api("/say", {"id": c["id"], "text": "halo"})[0] == 409  # not answered yet
+assert api("/answer", {"id": c["id"]})[1]["state"] == "live"
+assert api("/say", {"id": c["id"], "text": "Halo?"})[1] == {"heard": "Halo?", "say": "Ada 2 draf menunggu.", "forwarded": [], "streamed": False}
+assert api("/say", {"id": c["id"], "text": "kirim semua"})[1] == {"heard": "kirim semua", "say": "Siap, saya teruskan.", "forwarded": ["kirim semua draf"], "streamed": False}
+assert got == [{"call": c["id"], "ref": 42, "text": "kirim semua draf"}]
+assert api("/hangup", {"id": c["id"]})[1]["state"] == "ended" and api("/calls")[1] == []
+
+# a test call shows what it would forward but never calls the webhook
+st, tc = api("/call", {"text": "laporan fiktif", "test": True})
+api("/answer", {"id": tc["id"]})
+assert api("/say", {"id": tc["id"], "text": "kirim semua"})[1]["forwarded"] == ["kirim semua draf"]
+assert len(got) == 1, got  # still only the real call's forward
+api("/hangup", {"id": tc["id"]})
+
+# unanswered for longer than RING_SECONDS -> missed
+st, m = api("/call", {"text": "server mati"})
+server.CALLS[m["id"]]["at"] -= server.RING_SECONDS + 1
+assert api("/calls")[1] == [] and api(f"/call/{m['id']}")[1]["state"] == "missed"
+
+import time  # noqa: E402
+t = time.time()
+assert api("/calls?wait=1")[1] == [] and 0.9 < time.time() - t < 3  # long-poll holds, then returns empty
+st, r = api("/call", {"text": "x"})
+t = time.time()
+assert api("/calls?wait=20")[1][0]["id"] == r["id"] and time.time() - t < 1  # a ringing call returns at once
+
+assert server.split_forward("A\nforward: x\nB") == ("A\nB", ["x"])
+print("ok")

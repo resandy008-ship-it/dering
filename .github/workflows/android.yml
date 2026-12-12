@@ -1,0 +1,30 @@
+name: android
+on:
+  push:
+    paths: ["android/**", "worker/**", "*.py", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: pip install -q --break-system-packages segno && python3 test_server.py && python3 test_relay.py && python3 test_qr.py && node --check worker/src/index.js
+      - name: Seal.java matches pair.py; Vad finds speech
+        run: |
+          javac -d /tmp/seal android/app/src/main/java/app/dering/Seal.java android/app/src/main/java/app/dering/Vad.java
+          java -cp /tmp/seal app.dering.Seal
+          java -cp /tmp/seal app.dering.Vad
+      - name: Fixed signing key
+        env: { KS: "${{ secrets.KEYSTORE_B64 }}" }
+        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks" && echo "DERING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"; fi
+      - run: gradle -p android assembleDebug --no-daemon
+        env: { DERING_KEYSTORE_PASS: "${{ secrets.KEYSTORE_PASS }}" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dering-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

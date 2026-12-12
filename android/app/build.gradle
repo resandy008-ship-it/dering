@@ -1,0 +1,39 @@
+plugins {
+    id "com.android.application"
+}
+
+// A fixed signing key (CI secret) lets a new APK install over the old one, keeping the pairing.
+// Without it (a fork, a local build) the usual throwaway debug key is used.
+def keystore = System.getenv("DERING_KEYSTORE")
+
+android {
+    namespace "app.dering"
+    compileSdk 35
+    defaultConfig {
+        applicationId "app.dering"
+        minSdk 27
+        targetSdk 35
+        versionCode 10
+        versionName "1.0"
+    }
+    if (keystore) {
+        signingConfigs {
+            fixed {
+                storeFile file(keystore)
+                storePassword System.getenv("DERING_KEYSTORE_PASS")
+                keyAlias "dering"
+                keyPassword System.getenv("DERING_KEYSTORE_PASS")
+            }
+        }
+        buildTypes { debug { signingConfig signingConfigs.fixed } }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"  // WebSocket to the relay
+    implementation "com.google.zxing:core:3.5.3"         // reads the pairing QR, on the phone
+}

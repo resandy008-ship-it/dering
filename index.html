@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dering</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1720; --card:#17222e; --text:#e8eef3; --muted:#8a9bab; --green:#2fbf71; --red:#e5484d; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, sans-serif;
+         display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; }
+  main { width:100%; max-width:420px; text-align:center; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  #status { color:var(--muted); min-height:24px; margin-bottom:24px; }
+  #report { background:var(--card); border-radius:12px; padding:14px; text-align:left; white-space:pre-wrap; margin-bottom:20px; }
+  #log { text-align:left; max-height:40vh; overflow:auto; margin:16px 0; }
+  #log p { margin:6px 0; padding:8px 12px; border-radius:10px; background:var(--card); }
+  #log p.user { background:#1f3a2c; margin-left:40px; }
+  #log p.forward { background:#3a2f12; font-size:14px; }
+  .row { display:flex; gap:16px; justify-content:center; }
+  button { border:0; border-radius:999px; padding:16px 28px; font:600 16px system-ui; color:#fff; cursor:pointer; min-width:130px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .green { background:var(--green); } .red { background:var(--red); } .grey { background:#33424f; }
+  .ringing #report { animation: pulse 1s infinite alternate; }
+  @keyframes pulse { to { box-shadow:0 0 0 6px #2fbf7155; } }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dering</h1>
+  <div id="status" role="status" aria-live="polite">Memuat…</div>
+  <div id="report" hidden></div>
+  <div class="row">
+    <button id="unlock" class="green" hidden>Aktifkan suara</button>
+    <button id="dial" class="green" hidden>Telepon Claude</button>
+    <button id="answer" class="green" hidden>Angkat</button>
+    <button id="hangup" class="red" hidden>Tutup</button>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <p id="setup" hidden style="color:var(--muted);font-size:14px;word-break:break-all"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+if (q.get("t")) { localStorage.token = q.get("t"); history.replaceState(null, "", location.pathname); }
+const TOKEN = localStorage.token, LANG = q.get("lang") || localStorage.lang || "id-ID";
+const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+let call = null, unlocked = false, ringer = null, rec = null, busy = false;
+const seen = new Set();
+
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Token": TOKEN, "Content-Type": "application/json" },
+                                body: body && JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+}
+function status(t) { $("status").textContent = t; }
+function show(...ids) { for (const b of ["unlock", "dial", "answer", "hangup"]) $(b).hidden = !ids.includes(b); }
+function line(cls, text) { const p = document.createElement("p"); p.className = cls; p.textContent = text; $("log").append(p); p.scrollIntoView(); }
+
+// ring: a two-tone pattern from WebAudio, so no audio file is needed
+function ring(on) {
+  if (!on) { clearInterval(ringer); ringer = null; document.body.classList.remove("ringing"); return; }
+  document.body.classList.add("ringing");
+  const ctx = new AudioContext();
+  const beep = () => { for (const [f, t] of [[440, 0], [480, 0], [440, .5], [480, .5]]) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = f; g.gain.value = .08;
+    o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + .4); } };
+  beep(); ringer = setInterval(beep, 2500);
+  navigator.vibrate?.([800, 400, 800]);
+}
+
+function speak(text) {
+  return new Promise(done => {
+    if (!text) return done();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LANG; u.voice = speechSynthesis.getVoices().find(v => v.lang.replace("_", "-") === LANG) || null;
+    u.onend = u.onerror = done;
+    speechSynthesis.speak(u);
+  });
+}
+
+function listen() {
+  if (!call || busy) return;
+  rec = new Rec(); rec.lang = LANG; rec.interimResults = true;
+  let final = "";
+  rec.onresult = e => { const r = e.results[e.results.length - 1]; status("🎙️ " + r[0].transcript); if (r.isFinal) final = r[0].transcript; };
+  rec.onend = () => { rec = null; final.trim() ? turn(final.trim()) : call && listen(); };  // silence: keep listening
+  rec.onerror = e => { if (e.error === "not-allowed") { status("Izin mikrofon ditolak."); hangup(); } };
+  rec.start(); status("Mendengarkan…");
+}
+
+async function turn(said) {
+  if (!call) return;
+  busy = true; if (said !== "Halo?") line("user", said); status("Claude berpikir…");
+  try {
+    const r = await api("/say", { id: call.id, text: said });
+    if (!call) return;
+    line("claude", r.say);
+    for (const f of r.forwarded) line("forward", "➜ diteruskan: " + f);
+    status("Claude bicara…"); await speak(r.say);
+  } catch (e) { line("forward", "⚠️ " + e.message); }
+  busy = false; listen();
+}
+
+async function answer() {
+  ring(false);
+  call = await api("/answer", { id: call.id });
+  startCall(); turn("Halo?");  // Claude opens the call with the report
+}
+function startCall() { show("hangup"); $("log").textContent = ""; }
+async function hangup() {
+  const c = call; call = null; busy = false; ring(false); rec?.abort(); speechSynthesis.cancel();
+  if (c) await api("/hangup", { id: c.id }).catch(() => {});
+  $("report").hidden = true; show("dial"); status("Siap menerima telepon.");
+}
+
+async function poll() {
+  try {
+    const calls = await api("/calls");
+    if (call && !calls.some(c => c.id === call.id)) {  // missed or ended elsewhere
+      if (call.state === "ringing") { ring(false); status("Panggilan tak terjawab."); $("report").hidden = true; show("dial"); }
+      call = call.state === "ringing" ? null : call;
+    }
+    const incoming = calls.find(c => c.state === "ringing" && !seen.has(c.id));
+    if (incoming && !call) {
+      seen.add(incoming.id); call = incoming;
+      $("report").textContent = incoming.text; $("report").hidden = false;
+      show("answer", "hangup"); status("📞 Claude menelepon…"); ring(true);
+      if (document.hidden && Notification.permission === "granted") new Notification("Claude menelepon", { body: incoming.text.slice(0, 120) });
+    }
+  } catch (e) { status("Server tidak terjangkau: " + e.message); }
+}
+
+$("unlock").onclick = () => {  // browsers only allow sound and mic after a tap
+  unlocked = true; new AudioContext().resume(); speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  Notification.requestPermission?.(); show("dial"); status("Siap menerima telepon."); poll(); setInterval(poll, 2000);
+};
+$("dial").onclick = async () => { call = await api("/dial", {}); startCall(); status("Tersambung. Silakan bicara."); listen(); };
+$("answer").onclick = answer;
+$("hangup").onclick = hangup;
+
+// setting up the Android app: on the phone, one tap hands it the address and token; on the laptop, show the link to open there
+if (TOKEN && /Android/.test(navigator.userAgent)) {
+  const a = document.createElement("a");
+  a.href = `dering://setup?url=${encodeURIComponent(location.origin)}&t=${encodeURIComponent(TOKEN)}`;
+  a.textContent = "Sambungkan aplikasi Dering"; a.style.color = "#2fbf71";
+  $("setup").append(a); $("setup").hidden = false;
+} else if (TOKEN) {
+  api("/info").then(i => { if (i.phone_url) { $("setup").textContent = "Buka di HP: " + i.phone_url; $("setup").hidden = false; } }).catch(() => {});
+}
+if (!TOKEN) status("Buka alamat lengkap dari terminal (dengan ?t=…).");
+else if (!Rec) status("Browser ini tidak punya pengenal suara. Pakai Chrome.");
+else { show("unlock"); status("Ketuk untuk mengaktifkan suara dan mikrofon."); }
+</script>
+</body>
+</html>

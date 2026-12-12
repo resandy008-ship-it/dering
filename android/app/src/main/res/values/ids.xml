@@ -1,0 +1,4 @@
+<resources>
+    <item name="answer_action" type="id"/>
+    <item name="decline_action" type="id"/>
+</resources>

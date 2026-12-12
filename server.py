@@ -1,0 +1,455 @@
+"""Dering: a phone line between your AI agent and you.
+
+Your system rings you:   POST /call {"text": "<report>", "ref": "<anything>"}   (header X-Token)
+You talk, Claude answers. Clear instructions you give are POSTed to DERING_WEBHOOK
+as {"call": id, "ref": ref, "text": instruction}. You can also call Claude from the page.
+Speech-to-text and text-to-speech run in the browser/phone; the server only handles text.
+
+Env: DERING_TOKEN (else a .token file is made), DERING_PORT (8790),
+DERING_WEBHOOK, DERING_CONTEXT_URL (GET, plain text given to Claude at call start),
+DERING_PROMPT (extra instructions), DERING_MODEL (haiku),
+DERING_RELAY (relay URL: the phone reaches this laptop from anywhere, sealed end to end; see pair.py).
+"""
+import base64, collections, concurrent.futures, json, os, re, secrets, shutil, socket, subprocess, threading, time, urllib.request, uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pair
+import qr
+
+HERE = Path(__file__).parent
+if (HERE / ".env").exists():  # KEY=value lines; variables already set win
+    for _line in (HERE / ".env").read_text(encoding="utf-8").splitlines():
+        _k, _eq, _v = _line.strip().partition("=")
+        if _eq and not _k.startswith("#") and not os.environ.get(_k.strip()):
+            os.environ[_k.strip()] = _v.strip().strip('"')
+PORT = int(os.environ.get("DERING_PORT", 8790))
+HOST = os.environ.get("DERING_HOST", "127.0.0.1")  # 0.0.0.0 = reachable by the phone app on the same Wi-Fi
+MODEL = os.environ.get("DERING_MODEL", "haiku")
+RING_SECONDS = 60
+SYSTEM = """You are on a live voice phone call with your user; everything you write is read aloud.
+Reply in the user's language, in 1 to 3 short spoken sentences: no markdown, emoji, lists, links or IDs.
+Make the first sentence short (a few words), so it can be spoken while you write the rest.
+If you are calling with a report, say it plainly first and ask what they want done. That opening may be longer than
+3 sentences: give every item in the report, one short sentence each, most urgent first. Answer questions about its
+details from the report itself.
+You cannot do or check anything yourself: you only talk. The ONLY way anything happens is a FORWARD line.
+So whenever the user tells you to do something (send, approve, post, cancel, check, make, change...), always confirm it
+in one short sentence and end with a separate last line: FORWARD: <the instruction, complete, in the user's words,
+with what it refers to from this call; never add a person, place or purpose the user did not say>.
+Never say you will do it yourself. Never forward small talk or questions. Never invent names, numbers or facts:
+use only what this prompt and the user told you. Name only people listed in this prompt, and do not suggest who should
+do a task unless asked. What the user says reaches you as a transcript that may be misheard or cut in two: if a line
+makes no sense or looks unfinished, ask briefly what they meant instead of guessing.
+""" + os.environ.get("DERING_PROMPT", "")
+
+
+def token():
+    t = os.environ.get("DERING_TOKEN")
+    if t:
+        return t
+    f = HERE / ".token"
+    if not f.exists():
+        f.write_text(secrets.token_urlsafe(24))
+    return f.read_text().strip()
+
+
+TOKEN = token()
+RELAY = os.environ.get("DERING_RELAY", "").rstrip("/")  # the phone reaches this laptop from anywhere through it
+PAIR = pair.pairing(HERE / ".pair.json") if RELAY else None
+LINK = None  # pair.Laptop once connected to the relay
+CALLS = {}  # id -> {id, ref, text, state: ringing|live|ended|missed, by, at, log, ready, brain: Session}
+LOCK = threading.Lock()
+
+
+def post_json(url, body):
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "X-Token": TOKEN})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read()
+
+
+def context():
+    url = os.environ.get("DERING_CONTEXT_URL")
+    if not url:
+        return ""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"X-Token": TOKEN}), timeout=10) as r:
+            return r.read().decode("utf-8", "replace")[:8000]
+    except Exception as e:
+        return f"(context unavailable: {e})"
+
+
+class Session:
+    """One live Claude process per call (claude -p with stream-json in and out), started while the phone rings.
+    Keeping it alive saves the ~4 s start-up on every turn; streaming lets the phone speak the first sentence
+    while Claude is still writing the rest. The call's report and the system's state go in the system prompt."""
+
+    def __init__(self, call):
+        ctx = context()
+        prompt = (SYSTEM + (f"\nCurrent state of the user's systems:\n{ctx}\n" if ctx else "")
+                  + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n"))
+        self.proc = subprocess.Popen(
+            [shutil.which("claude") or "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+             "--verbose", "--include-partial-messages", "--model", MODEL, "--strict-mcp-config",
+             "--disable-slash-commands", "--setting-sources", "project", "--tools=",  # no user hooks or tools: a call only talks
+             "--settings", '{"alwaysThinkingEnabled": false}',  # thinking first cost ~3 s a turn; a call needs quick answers
+             "--system-prompt", prompt],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=HERE)
+        self.lock = threading.Lock()
+
+    def turn(self, said, on_sentence=None):
+        """Send what the user said; call on_sentence(text) for each finished spoken sentence; return the whole reply."""
+        with self.lock:
+            self.proc.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": said}}) + "\n")
+            self.proc.stdin.flush()
+            out, sent, muted = "", 0, False
+            for line in self.proc.stdout:
+                e = json.loads(line)
+                if e.get("type") == "result":
+                    break
+                d = e.get("event", {}).get("delta", {}) if e.get("type") == "stream_event" else {}
+                if d.get("type") != "text_delta":
+                    continue
+                out += d["text"]
+                if on_sentence and not muted:
+                    sent, muted = speak_ready(out, sent, on_sentence)
+            else:
+                raise RuntimeError("Claude stopped")
+            if on_sentence and not muted:
+                speak_ready(out + "\n", sent, on_sentence)
+            return out
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=5)
+        except Exception:
+            self.proc.kill()
+
+
+def speak_ready(text, sent, emit):
+    """Emit the finished sentences of text after position sent; stop for good at a FORWARD line (never spoken).
+    Returns (new position, muted)."""
+    i = sent
+    while True:
+        j = min((k for k in (text.find(c, i) for c in ".!?\n") if k >= 0), default=-1)
+        if j < 0:
+            return i, False
+        while j + 1 < len(text) and text[j + 1] in ".!?":
+            j += 1
+        piece = text[i:j + 1].strip()
+        if piece.upper().startswith("FORWARD"):
+            return j + 1, True
+        if piece:
+            emit(piece)
+        i = j + 1
+
+
+def warm(call):
+    """Start the call's Claude while the phone rings. The CLI only really starts on its first message
+    (~3 s more), so a throwaway turn is sent now and the first real turn is as fast as the rest."""
+    try:
+        call["brain"] = Session(call)
+        call["ready"].set()
+        call["brain"].turn("(The call is connecting. Reply with just: OK)")
+    except Exception as e:
+        call["log"].append(("error", f"Claude did not start: {e}"))
+    call["ready"].set()
+
+
+VOICE_KEY = os.environ.get("ELEVENLABS_API_KEY", "")
+VOICE = os.environ.get("DERING_VOICE", "zmqLb9Ysr8fUvDD7hXK8")  # ElevenLabs "Zan": warm, calm Indonesian male
+
+
+def synth(text):
+    """A natural voice for one sentence (MP3), or None to let the phone speak it with its own voice."""
+    if not VOICE_KEY:
+        return None
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE}?output_format=mp3_22050_32",
+        json.dumps({"text": text, "model_id": os.environ.get("DERING_VOICE_MODEL", "eleven_flash_v2_5")}).encode(),
+        {"Content-Type": "application/json", "xi-api-key": VOICE_KEY})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.read()
+    except Exception as e:
+        print("voice:", e, flush=True)
+        return None
+
+
+def say_to_phone(call, turn, text):
+    """Push one sentence to the phone, with its audio when a voice is set up. Runs on the call's own thread,
+    so sentences arrive in order while Claude keeps writing."""
+    msg = {"call": call["id"], "turn": turn, "text": text}
+    call["spoken"].append(text)
+    audio = synth(text)
+    if audio:
+        msg["audio"] = pair.b64e(audio)
+    LINK.push("say", msg)
+
+
+def echo(heard, spoken):
+    """Mostly Claude's own recent words: the phone's microphone picked up Claude, not the user."""
+    words = lambda s: set(re.findall(r"\w+", s.lower()))
+    h, s = words(heard), words(" ".join(spoken))
+    return bool(h) and len(h & s) * 10 >= len(h) * 6
+
+
+STT_MODELS = os.environ.get("DERING_STT_MODELS", "gemini-3.5-transcribe,gemini-transcribe-1").split(",")
+
+
+def gemini_key():
+    k = os.environ.get("GEMINI_API_KEY", "")
+    if not k and os.name == "nt":  # set for the user after this window opened
+        import winreg
+        try:
+            k = winreg.QueryValueEx(winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment"), "GEMINI_API_KEY")[0]
+        except OSError:
+            pass
+    return k
+
+
+def transcribe(pcm):
+    """What the user said in a recording (16 kHz 16-bit mono PCM), via Gemini; "" for no speech.
+    The next model is tried when one is busy or slow."""
+    if len(pcm) < 16000 * 2 // 4:  # under 0.25 s: a click, not words
+        return ""
+    head = (b"RIFF" + (36 + len(pcm)).to_bytes(4, "little") + b"WAVEfmt " + (16).to_bytes(4, "little")
+            + (1).to_bytes(2, "little") + (1).to_bytes(2, "little") + (16000).to_bytes(4, "little")
+            + (32000).to_bytes(4, "little") + (2).to_bytes(2, "little") + (16).to_bytes(2, "little")
+            + b"data" + len(pcm).to_bytes(4, "little"))
+    body = json.dumps({"contents": [{"parts": [
+        {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(head + pcm).decode()}},
+        {"text": "Transcribe this phone-call speech exactly, in the language spoken. Output only the words. "
+                 "If there is no speech, output nothing."}]}]}).encode()
+    err = None
+    for model in STT_MODELS:
+        req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model.strip()}:generateContent",
+                                     body, {"Content-Type": "application/json", "X-Goog-Api-Key": gemini_key()})
+        try:
+            with urllib.request.urlopen(req, timeout=6) as r:
+                out = json.load(r)
+            cand = (out.get("candidates") or [{}])[0]  # silence can come back with no content at all
+            return "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", [])).strip()
+        except Exception as e:
+            err = e
+    raise RuntimeError(err)
+
+
+def hang(call, state):
+    call["state"] = state
+    call["voice"].shutdown(wait=False)
+    s = call.pop("brain", None)
+    if s:
+        threading.Thread(target=s.close, daemon=True).start()
+
+
+def brain(call, said, on_sentence=None):
+    """One turn with the call's live Claude."""
+    call["ready"].wait(60)
+    if not call.get("brain"):
+        raise RuntimeError("Claude did not start")
+    return call["brain"].turn(said, on_sentence)
+
+
+def split_forward(reply):
+    """'Siap.\\nFORWARD: kirim semua draf' -> ('Siap.', ['kirim semua draf'])"""
+    speak, fwd = [], []
+    for line in reply.splitlines():
+        (fwd.append(line.split(":", 1)[1].strip()) if line.strip().upper().startswith("FORWARD:") else speak.append(line))
+    return "\n".join(speak).strip(), [f for f in fwd if f]
+
+
+def forward(call, text):
+    url = os.environ.get("DERING_WEBHOOK")
+    call["log"].append(("forward", text))
+    if url and not call.get("test"):  # a test call shows what it would forward, and sends nothing
+        try:
+            post_json(url, {"call": call["id"], "ref": call["ref"], "text": text})
+        except Exception as e:
+            call["log"].append(("error", f"webhook: {e}"))
+
+
+def new_call(text="", ref=None, by="agent", test=False):
+    c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "state": "ringing" if by == "agent" else "live",
+         "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
+         "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}
+    with LOCK:
+        CALLS[c["id"]] = c
+    threading.Thread(target=warm, args=(c,), daemon=True).start()
+    if LINK and c["state"] == "ringing":
+        LINK.push("ring", public(c))  # the phone rings now, without polling
+    return c
+
+
+def ringing():
+    expire()
+    return [public(c) for c in CALLS.values() if c["state"] == "ringing"]
+
+
+def expire():
+    """Unanswered calls turn into missed ones. Returns True so it can sit in a loop condition."""
+    now = time.time()
+    with LOCK:
+        for c in CALLS.values():
+            if c["state"] == "ringing" and now - c["at"] > RING_SECONDS:
+                hang(c, "missed")
+    return True
+
+
+def phone_url():
+    """The address the phone app should use: DERING_PUBLIC_URL, else this machine's Tailscale address
+    (reachable from anywhere by the user's own devices), else the Wi-Fi address."""
+    if os.environ.get("DERING_PUBLIC_URL"):
+        return os.environ["DERING_PUBLIC_URL"].rstrip("/")
+    try:
+        exe = shutil.which("tailscale") or next((p for p in (r"C:\Program Files\Tailscale\tailscale.exe",) if os.path.exists(p)), "tailscale")
+        ts = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True, timeout=5)
+        if ts.returncode == 0 and ts.stdout.strip():
+            return f"http://{ts.stdout.split()[0]}:{PORT}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return f"http://{lan_ip()}:{PORT}"
+
+
+def lan_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))  # UDP connect sends nothing; it only picks the outgoing interface
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def pair_page():
+    link = pair.setup_link(RELAY, PAIR)
+    return f"""<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Sambungkan HP</title>
+<meta http-equiv="Cache-Control" content="no-store"><style>
+body{{font:18px system-ui,sans-serif;background:linear-gradient(#141D33,#0B1220 60%);min-height:100vh;margin:0;color:#F2F5FA;display:flex;flex-direction:column;align-items:center;padding:40px 24px;box-sizing:border-box}}
+h1{{margin:12px 0 4px;font-weight:600}} ol{{max-width:560px;line-height:1.7;color:#c9d2e3}} .qr{{background:#fff;padding:14px;border-radius:20px;margin:20px}}
+b{{color:#F2F5FA}} small{{color:#8C97AD;max-width:560px;text-align:center}}</style></head><body>
+<svg width="64" height="64" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="54" fill="#141D33"/>
+<g fill="none" stroke-linecap="round"><path d="M33,51 A24,24 0 0,0 57,75" stroke="#F2F5FA" stroke-width="9"/>
+<path d="M57,39 A12,12 0 0,1 69,51" stroke="#5B9DFF" stroke-width="4"/><path d="M57,31 A20,20 0 0,1 77,51" stroke="#5B9DFF" stroke-opacity=".6" stroke-width="4"/></g>
+<circle cx="57" cy="51" r="5" fill="#5B9DFF"/></svg>
+<h1>Sambungkan HP ke Dering</h1>
+<div class="qr">{qr.svg(link, 7)}</div>
+<ol><li>Pasang aplikasi Dering di HP.</li>
+<li>Buka aplikasinya, ketuk <b>Scan QR dari laptop</b>, lalu arahkan ke kode ini.</li>
+<li>Izinkan semua yang diminta (mikrofon, notifikasi, layar panggilan, baterai).</li></ol>
+<small>Kode ini berisi kunci pasangan HP-mu. Jangan difoto atau dibagikan ke orang lain.</small>
+</body></html>"""
+
+
+def public(c):
+    return {k: c[k] for k in ("id", "ref", "text", "state", "by", "at", "log")}
+
+
+class H(BaseHTTPRequestHandler):
+    def send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def authed(self):
+        if secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN):
+            return True
+        self.send(401, {"error": "bad token"})
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/":
+            return self.send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if self.path == "/pair":  # the QR the phone scans to pair: for someone sitting at this laptop only
+            local = self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+            if not (RELAY and local):  # the Host check stops a web page from reading it through DNS rebinding
+                return self.send(404, {"error": "not found"})
+            return self.send(200, pair_page().encode(), "text/html; charset=utf-8")
+        if not self.authed():
+            return
+        path, _, query = self.path.partition("?")
+        if path == "/calls":  # the app polls this; ?wait=N holds the request up to N s until something rings
+            end = time.time() + min(float(query.partition("wait=")[2] or 0), 30)
+            while expire() and not any(c["state"] == "ringing" for c in CALLS.values()) and time.time() < end:
+                time.sleep(0.5)
+            return self.send(200, [public(c) for c in CALLS.values() if c["state"] in ("ringing", "live")])
+        if path == "/info":  # the link the phone app is set up with: through the relay, else direct
+            if RELAY:
+                return self.send(200, {"phone_url": pair.setup_link(RELAY, PAIR)})
+            return self.send(200, {"phone_url": f"{phone_url()}/?t={TOKEN}" if HOST != "127.0.0.1" else None})
+        if path.startswith("/call/"):
+            expire()
+            c = CALLS.get(path[6:])
+            return self.send(200, public(c)) if c else self.send(404, {"error": "no such call"})
+        self.send(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self.authed():
+            return
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        except ValueError:
+            return self.send(400, {"error": "body must be JSON"})
+        if self.path == "/call":  # your system rings you
+            if not str(body.get("text", "")).strip():
+                return self.send(400, {"error": "text is required"})
+            return self.send(200, public(new_call(str(body["text"]), body.get("ref"), test=body.get("test") is True)))
+        if self.path == "/dial":  # you call Claude
+            return self.send(200, public(new_call(by="user")))
+        c = CALLS.get(str(body.get("id")))
+        if not c:
+            return self.send(404, {"error": "no such call"})
+        if self.path == "/answer":
+            if c["state"] != "ringing":
+                return self.send(409, {"error": f"call is {c['state']}"})
+            c["state"] = "live"
+            return self.send(200, public(c))
+        if self.path == "/hangup":
+            hang(c, "ended" if c["state"] == "live" else "missed")
+            return self.send(200, public(c))
+        if self.path in ("/say", "/hear"):  # one spoken turn from the user -> Claude's spoken reply
+            if c["state"] != "live":
+                return self.send(409, {"error": "call is not live"})
+            heard = None
+            if self.path == "/hear":  # the phone's recording: 16 kHz 16-bit mono PCM, base64
+                try:
+                    heard = transcribe(pair.b64d(str(body.get("pcm", ""))))
+                except Exception as e:
+                    c["log"].append(("error", f"speech to text: {e}"))
+                    return self.send(502, {"error": "suaramu tidak tertangkap"})
+                if not heard or (body.get("over") and echo(heard, c["spoken"])):  # silence, noise or Claude's echo
+                    return self.send(200, {"heard": "", "say": "", "forwarded": [], "streamed": False})
+            said = heard if heard is not None else str(body.get("text", "")).strip()
+            if not said:
+                return self.send(409, {"error": "call is not live or nothing was said"})
+            c["log"].append(("user", said))
+            turn = body.get("turn")  # the phone drops sentences of a turn it has talked over
+            push = (lambda s: c["voice"].submit(say_to_phone, c, turn, s)) if LINK else None
+            try:
+                speak, fwd = split_forward(brain(c, said, push))
+            except Exception as e:
+                c["log"].append(("error", str(e)))
+                return self.send(502, {"error": f"Claude did not answer: {e}"})
+            c["log"].append(("claude", speak))
+            if not push:
+                c["spoken"].append(speak)
+            for f in fwd:
+                forward(c, f)
+            return self.send(200, {"heard": said, "say": speak, "forwarded": fwd, "streamed": bool(push)})
+        self.send(404, {"error": "not found"})
+
+    def log_message(self, *a):
+        pass
+
+
+if __name__ == "__main__":
+    print(f"Dering on http://127.0.0.1:{PORT}/?t={TOKEN}", flush=True)
+    srv = ThreadingHTTPServer((HOST, PORT), H)
+    if RELAY:
+        LINK = pair.Laptop(RELAY, PAIR, f"http://127.0.0.1:{srv.server_port}", TOKEN, ringing)
+        threading.Thread(target=LINK.run_forever, daemon=True).start()
+        print(f"through relay {RELAY}", flush=True)
+    srv.serve_forever()

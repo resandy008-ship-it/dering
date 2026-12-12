@@ -1,0 +1,17 @@
+.token
+.env
+__pycache__/
+phone.log
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+dist/
+phone.err
+.pair.json
+relay.log
+relay.err
+worker/node_modules/
+worker/.wrangler/
+release.jks
+.keystore-pass
