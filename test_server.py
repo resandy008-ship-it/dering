@@ -118,13 +118,25 @@ sent = []
 import io
 server.urllib.request.urlopen = (lambda real: lambda req, timeout=None: sent.append(req) or io.BytesIO()  # no real ntfy
                                  if not isinstance(req, str) and "ntfy" in req.full_url else real(req, timeout=timeout))(server.urllib.request.urlopen)
+class FakeLink:
+    phone_away = 0.0
+    def push(self, *a): pass
+real_link, server.LINK = server.LINK, FakeLink()
 c = server.new_call("tes cadangan", by="agent")
-server.ntfy_ring(c, check=0, late=0)
+server.ntfy_ring(c, check=0, grace=0)
+assert not sent  # the app got the ring: no notification
+server.LINK.phone_away = time.time()
+server.PHONE_SEEN = time.time()
+server.ntfy_ring(c, check=0, grace=0)
+assert not sent  # the app was away but woke up and fetched its calls
+server.PHONE_SEEN = 0.0
+server.ntfy_ring(c, check=0, grace=0)
 assert sent and sent[-1].get_header("Click") == f"dering://answer?id={c['id']}" and sent[-1].get_header("Priority") == "5", sent
 c["state"] = "ended"
 n = len(sent)
-server.ntfy_ring(c, check=0, late=0)
+server.ntfy_ring(c, check=0, grace=0)
 assert len(sent) == n  # an answered or ended call sends nothing
+server.LINK = real_link
 
 # with Gemini as the brain, an order the user did not clearly give is held back and the AI asks again
 server.BRAIN, real_check = "gemini", server.order_given

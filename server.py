@@ -433,17 +433,20 @@ def ntfy_topic():
     return NTFY_FILE.read_text().strip()
 
 
-def ntfy_ring(call, check=2, late=18):
-    """The backup ring: a top-priority ntfy notification when the app is not there to ring (on some phones closing
-    an app force-stops it, and then nothing may wake it). Tapping it opens Dering's call screen. Nothing of the
-    report is in it: ntfy only sees that a call came."""
+PHONE_SEEN = 0.0  # when the app last asked for its calls: it does on every reconnect, and then it rings itself
+
+
+def ntfy_ring(call, check=2, grace=15):
+    """The backup ring: a top-priority ntfy notification, only when the app is not there to ring. The silent
+    wake-up (wake_phone) usually brings a frozen app back within ~10 s, and then it rings itself: the notification
+    would only ring twice. A swiped-away app on some phones (Infinix) cannot be woken, so then this is the only ring.
+    Tapping it opens Dering's call screen. Nothing of the report is in it: ntfy only sees that a call came."""
     time.sleep(check)  # the relay answers at once when no phone is connected
-    if call["state"] != "ringing":
-        return
-    if LINK and LINK.phone_away < call["at"]:  # the app got the ring: back it up only if nobody answers for a while
-        time.sleep(late)
-        if call["state"] != "ringing":
-            return
+    if call["state"] != "ringing" or not LINK or LINK.phone_away < call["at"]:
+        return  # answered, or the app got the ring
+    time.sleep(grace)
+    if call["state"] != "ringing" or PHONE_SEEN >= call["at"]:
+        return  # the app woke up, fetched the call and is ringing
     answer = f"dering://answer?id={call['id']}"
     try:
         req = urllib.request.Request(f"{NTFY}/{ntfy_topic()}", "Ketuk untuk mengangkat.".encode(), {
@@ -722,7 +725,9 @@ class H(BaseHTTPRequestHandler):
         if not self.authed():
             return
         path, _, query = self.path.partition("?")
-        if path == "/calls":  # the app polls this; ?wait=N holds the request up to N s until something rings
+        if path == "/calls":
+            global PHONE_SEEN
+            PHONE_SEEN = time.time()  # the app polls this; ?wait=N holds the request up to N s until something rings
             end = time.time() + min(float(query.partition("wait=")[2] or 0), 30)
             while expire() and not any(c["state"] == "ringing" for c in CALLS.values()) and time.time() < end:
                 time.sleep(0.5)
