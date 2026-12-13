@@ -24,3 +24,4 @@ release.jks
 android/app/google-services.json
 answers/
 .ntfy-topic*
+.bell

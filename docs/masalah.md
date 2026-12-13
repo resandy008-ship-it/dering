@@ -11,11 +11,12 @@ Periksa berurutan:
    Sistem > Daya, atur supaya tidak tidur saat dicolok.
 2. **HP sudah dipasangkan?** Buka Dering. Kalau tertulis "Belum tersambung ke laptop", atau tombol **Telepon agent**
    tidak mendapat jawaban, buka gerigi > **Scan ulang QR dari laptop**.
-3. **ntfy terpasang dan sudah Subscribe?** Dengan APK dari halaman Releases, saat ini telepon datang sebagai
-   notifikasi ntfy, kira-kira 20 detik setelah agent menelepon. Ketuk notifikasinya untuk mengangkat. Penjelasannya
-   ada di [Cara kerja: bel](how-it-works.md#the-bell).
-4. **Notifikasi ntfy datang tapi tidak berbunyi?** Di ntfy: Settings > atur bunyi prioritas Max ke nada dering, dan
-   izinkan menembus mode Jangan Ganggu.
+3. **Dering sudah dibuka sekali setelah dipasang atau diperbarui?** Saat dibuka, Dering mengirim alamat Firebase-nya
+   ke laptop. Di halaman `/live` harus muncul "Dering dikirim lewat Firebase" saat ada telepon. Penjelasannya ada di
+   [Cara kerja: bel](how-it-works.md#the-bell).
+4. **Baru saja menolak atau melewatkan telepon?** Dering lalu diam 5 menit (lalu 10, 20, 40 menit kalau terus tidak
+   dijawab) supaya HP-mu tidak dibanjiri telepon. Angkat satu telepon atau telepon Claude dari aplikasi untuk
+   mengakhiri jeda.
 5. **Mode "Jangan ganggu" di Dering menyala?** Lihat di gerigi > **Jangan ganggu**.
 6. **Di halaman `/live` tertulis "HP tidak tersambung ke relay"?** Itu wajar saat aplikasi tertutup; yang
    menentukan adalah langkah 3.
@@ -28,7 +29,7 @@ HP ini mematikan aplikasi di latar belakang. Di Dering buka gerigi, lalu kerjaka
 - **Selalu siaga**: pilih Izinkan (penghemat baterai tidak mematikan Dering).
 - **Autostart**: izinkan, lalu kunci Dering di daftar aplikasi terbaru.
 - **Layar telepon muncul saat HP dipakai**: izinkan "Tampil di atas aplikasi lain".
-- **Cadangan dering lewat ntfy**: pasang dan Subscribe. Beri ntfy izin yang sama (autostart, tanpa penghemat baterai).
+- **Cadangan dering lewat ntfy** (pilihan): hanya kalau Firebase tidak sampai di HP-mu. Pasang dan Subscribe, beri ntfy izin yang sama.
 
 Menutup aplikasi lewat **Paksa berhenti** selalu mematikan dering sampai Dering dibuka lagi. Ini aturan Android.
 

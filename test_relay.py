@@ -10,6 +10,7 @@ os.environ["DERING_BRAIN"] = "claude"  # the fake brain; also on machines withou
 import pair, server, ws  # noqa: E402
 import tempfile as _tmp, pathlib as _pl  # noqa: E402
 _sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
+server.BELL_FILE = _sandbox / ".bell"
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
 server.PAUSE = 0  # no pause after the many declined test calls; tested on its own

@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.8
+
+- The released APK rings full screen for everyone: it tells the laptop which bell sends its Firebase messages, and
+  that bell is public (contentless pings, one per phone every 10 seconds). ntfy is optional again.
+- One ring, then quiet: after a declined or unanswered call new calls wait 5 minutes, then 10, 20, 40, then 5 again.
+- A "Telepon tes ke HP" button on the pairing page.
+- The connector keeps ringing while Firebase wakes the app (it hung up after 3 seconds).
+
+## 1.7
 
 - Claude Code hooks (`hooks/waiting.py`): the phone rings when a session has waited for you and needs a human; your
   answer goes back to that session.

@@ -126,7 +126,7 @@ The setup page writes the first two for you.
 | `DERING_TOKEN` | Shared secret for the HTTP API. If unset, one is generated in `.token`. |
 | `DERING_PORT` | Port. Default `8790`. |
 | `DERING_WAIT_SECONDS` | How long a stopped Claude Code session waits before the urgency check. Default `150`. |
-| `DERING_PAUSE_SECONDS` | After a declined or unanswered call, new calls stay quiet this long (default `300`, 5 minutes), doubling with each unanswered call in a row; answering resets it. |
+| `DERING_PAUSE_SECONDS` | After a declined or unanswered call, new calls stay quiet this long (default `300`, 5 minutes), then 10, 20, 40 minutes for each unanswered call in a row, then 5 again; answering resets it. |
 | `DERING_BELL` | Address of the Firebase bell. Default: `/bell` on your relay. See [how it works](how-it-works.md#the-bell). |
 | `DERING_NTFY` | ntfy server for the backup ring. Default `https://ntfy.sh`. |
 | `DERING_HOST`, `DERING_PUBLIC_URL` | No relay: `DERING_HOST=0.0.0.0` lets the app reach the laptop directly on the same Wi-Fi or your own VPN. |

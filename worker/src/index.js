@@ -34,8 +34,9 @@ document.getElementById("go").href = /Android/.test(navigator.userAgent)
 
 // The bell: a laptop asks it to ring its phone through Firebase, which wakes an app the phone's battery saver froze.
 // Only the relay that holds the app's Firebase key (secret FCM_SERVICE_ACCOUNT) can ring; others answer 501.
-// shortcut: anyone who knows a phone's Firebase token can ring it empty; add a per-token rate limit if that is abused.
-let google = null;  // { token, until }: the access token, reused for its hour
+// Anyone who knows a phone's Firebase token could ring it empty, so one ring per token per 10 s (per worker instance).
+let google = null;
+const lastRing = new Map();  // { token, until }: the access token, reused for its hour
 
 function b64url(bytes) {
   let s = "";
@@ -73,6 +74,10 @@ async function bell(req, env) {
   try { b = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
   if (typeof b.token !== "string" || !/^[\w:.-]{20,4096}$/.test(b.token) || !/^[\w-]{1,64}$/.test(String(b.id)))
     return new Response("token and id required", { status: 400 });
+  const now = Date.now();
+  if (now - (lastRing.get(b.token) || 0) < 10000) return new Response("too often", { status: 429 });
+  if (lastRing.size > 10000) lastRing.clear();
+  lastRing.set(b.token, now);
   const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
   const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: "POST",

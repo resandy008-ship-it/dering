@@ -15,8 +15,10 @@ android {
         applicationId "app.dering"
         minSdk 27
         targetSdk 35
-        versionCode 20
-        versionName "1.7"
+        versionCode 21
+        versionName "1.8"
+        // The bell that sends this build's Firebase messages (it holds the Firebase key): the laptop learns it from the app.
+        buildConfigField "String", "BELL", "\"" + (System.getenv("DERING_BELL") ?: "") + "\""
     }
     if (keystore) {
         signingConfigs {
@@ -29,6 +31,7 @@ android {
         }
         buildTypes { debug { signingConfig signingConfigs.fixed } }
     }
+    buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

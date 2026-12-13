@@ -31,7 +31,7 @@ public class Fcm extends FirebaseMessagingService {
     static void send(Context c, String token) {
         if (!Api.configured(c)) return;
         new Thread(() -> {
-            try { Api.call(c, "/fcm-token", new JSONObject().put("token", token).toString()); } catch (Exception ignored) {}
+            try { Api.call(c, "/fcm-token", new JSONObject().put("token", token).put("bell", BuildConfig.BELL).toString()); } catch (Exception ignored) {}
         }).start();
     }
 

@@ -221,8 +221,9 @@ def waiting(session, transcript):
         f'An AI assistant (a Claude Code session named "{title}") stopped with this message and nobody has answered for '
         f'{WAIT_SECONDS // 60} minutes:\n"""{last[-3000:]}"""\nShould we phone its owner now? Only if it cannot go on '
         'without a human (a login, an approval, a question that blocks the work, an error it cannot fix) or found something '
-        'the owner must act on soon (a client or lead waiting for an answer). A report, a summary, "nothing new", '
-        'or a question that can wait is NOT urgent. Answer JSON {"urgent": true|false, "say": "one short sentence in '
+        'the owner must act on soon (a client or lead waiting for an answer). NOT urgent: a report, a summary, "nothing new", '
+        'work that is done, or a question that only offers a next step or a choice ("want me to ...?", "which option?") '
+        'while nothing is blocked or waiting outside. When unsure, it is not urgent. Answer JSON {"urgent": true|false, "say": "one short sentence in '
         'Indonesian telling the owner what it needs"}.')
     if v.get("urgent") is not True:
         return
@@ -435,7 +436,7 @@ def transcribe(pcm):
     raise RuntimeError(err)
 
 
-PAUSE = int(os.environ.get("DERING_PAUSE_SECONDS", 300))  # after an unanswered call; doubles with each one in a row
+PAUSE = int(os.environ.get("DERING_PAUSE_SECONDS", 300))  # after an unanswered call: 5, 10, 20, 40 minutes, then 5 again
 QUIET = {"missed": 0, "until": 0.0}  # unanswered calls in a row, and until when new calls wait instead of ringing
 
 
@@ -446,8 +447,8 @@ def answered():
 
 def hang(call, state):
     if state == "missed" and call.get("by") == "agent" and not call.get("test") and call["state"] == "ringing":
-        QUIET["missed"] += 1  # declined or not answered: no new call for 5 minutes, then 10, 20, ...
-        QUIET["until"] = time.time() + PAUSE * 2 ** (QUIET["missed"] - 1)
+        QUIET["missed"] += 1  # declined or not answered: no new call for 5 minutes, then 10, 20, 40, then 5 again
+        QUIET["until"] = time.time() + PAUSE * 2 ** ((QUIET["missed"] - 1) % 4)
     call["state"] = state
     trace(call, "end", {"ended": "Telepon ditutup", "missed": "Tidak diangkat"}.get(state, state))
     call["voice"].shutdown(wait=False)
@@ -514,13 +515,15 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
 
 
 FCM_FILE = HERE / ".fcm"  # the phone's Firebase token, sent by the app
+BELL_FILE = HERE / ".bell"  # the bell of the app's Firebase project, sent by the app (built into the released APK)
 
 
 def ring_bell(call):
     """The ring that gets through on every phone, as messaging apps' do: the bell on the relay sends a high-priority
     Firebase message, which phone makers let wake an app their battery saver froze. Only the call's id is in it;
     the call itself still comes through the relay, sealed."""
-    url = os.environ.get("DERING_BELL") or RELAY.replace("wss://", "https://").replace("ws://", "http://") + "/bell"
+    url = (os.environ.get("DERING_BELL") or (BELL_FILE.read_text().strip() if BELL_FILE.exists() else "")
+           or RELAY.replace("wss://", "https://").replace("ws://", "http://") + "/bell")
     try:
         req = urllib.request.Request(url, json.dumps({"token": FCM_FILE.read_text().strip(), "id": call["id"]}).encode(),
                                      {"Content-Type": "application/json", "User-Agent": "Dering"})  # Cloudflare refuses Python's
@@ -897,6 +900,9 @@ class H(BaseHTTPRequestHandler):
             if not re.fullmatch(r"[\w:.-]{20,4096}", token):
                 return self.send(400, {"error": "bad token"})
             FCM_FILE.write_text(token)
+            bell = str(body.get("bell", ""))
+            if re.fullmatch(r"https://[\w.-]+(:\d+)?/bell", bell):
+                BELL_FILE.write_text(bell)
             return self.send(200, {"ok": True})
         if self.path == "/push":  # the phone's wake-up address (Wake.java); an https URL only
             url = str(body.get("url", ""))

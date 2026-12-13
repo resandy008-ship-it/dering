@@ -24,6 +24,7 @@ os.environ["DERING_WEBHOOK"] = f"http://127.0.0.1:{hook.server_port}/"
 import server  # noqa: E402  (env must be set first)
 import tempfile as _tmp, pathlib as _pl  # noqa: E402
 _sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
+server.BELL_FILE = _sandbox / ".bell"
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
 server.PAUSE = 0  # no pause after the many declined test calls; tested on its own
@@ -119,7 +120,10 @@ c["state"] = "ended"
 st, _ = api("/fcm-token", {"token": "bad token"})
 assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
 server.FCM_FILE = pathlib.Path(tempfile.mkdtemp()) / ".fcm"
-st, _ = api("/fcm-token", {"token": "fAkE-token:" + "x" * 40})
+st, _ = api("/fcm-token", {"token": "fAkE-token:" + "x" * 40, "bell": "http://evil.example/x"})
+assert not server.BELL_FILE.exists()  # https and /bell only
+st, _ = api("/fcm-token", {"token": "fAkE-token:" + "x" * 40, "bell": "https://bell.example.dev/bell"})
+assert server.BELL_FILE.read_text() == "https://bell.example.dev/bell"
 assert st == 200 and server.FCM_FILE.read_text().startswith("fAkE"), st
 rung = []
 real_open = server.urllib.request.urlopen
@@ -170,6 +174,10 @@ server.QUIET["until"] = 0
 c3 = server.new_call("tiga", by="agent")
 api("/hangup", {"id": c3["id"]})
 assert 590 < server.QUIET["until"] - _t.time() <= 600, server.QUIET  # doubled
+server.QUIET["missed"] = 4  # after 5, 10, 20, 40 minutes it starts again at 5
+c5 = server.new_call("lima", by="agent", test=True); c5["test"] = False
+api("/hangup", {"id": c5["id"]})
+assert 290 < server.QUIET["until"] - _t.time() <= 300, server.QUIET
 assert server.new_call("tes", by="agent", test=True)["state"] == "ringing"  # the test button always rings
 server.answered()
 assert server.new_call("empat", by="agent")["state"] == "ringing"

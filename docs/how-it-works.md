@@ -45,18 +45,18 @@ VPN (`DERING_PUBLIC_URL`). That path is plain HTTP with the token; use it only o
 Many phone makers (Infinix, Xiaomi, Oppo, Vivo) freeze apps in the background, so a WebSocket alone does not ring a
 sleeping phone. What gets through is a high-priority Firebase (FCM) message, which is how messaging apps ring.
 
-- When a call starts, the laptop POSTs `{"token": <the phone's Firebase token>, "id": <call id>}` to the bell:
-  `DERING_BELL`, by default `/bell` on your relay.
+- When a call starts, the laptop POSTs `{"token": <the phone's Firebase token>, "id": <call id>}` to the bell. Which
+  bell: `DERING_BELL` if set, else the one the app reported (a build's bell is compiled in from the `DERING_BELL`
+  secret, and the app sends it with its token), else `/bell` on your relay.
 - The bell sends an FCM data message with only the call id. The report is never in it.
 - The app wakes, rings, and fetches the call through the sealed relay.
 
 A bell can only ring an app built for the same Firebase project. `/bell` works when the relay holds that project's
 service-account key in the secret `FCM_SERVICE_ACCOUNT`; otherwise it answers `501`.
 
-**What this means for you today:** the APK on the Releases page is built for the maintainer's Firebase project, and
-your relay does not hold that key. With that APK, since 1.6 the app no longer keeps a standby connection, so your
-calls arrive through the ntfy backup only (a notification, about 20 seconds in). Two ways to get the full-screen
-ring:
+**With the APK from Releases** the app reports the maintainer's public bell, so your calls ring full screen with
+nothing to set up. That bell holds no rooms, sees no call content, and allows one ring per phone every 10 seconds.
+To depend on nobody, use your own Firebase:
 
 ### Your own Firebase
 
@@ -69,7 +69,9 @@ ring:
 4. In Firebase: Project settings > Service accounts > Generate new private key. Put it into your relay:
    `cd worker && npx wrangler secret put FCM_SERVICE_ACCOUNT` and paste the file's content (on Windows,
    `Pasang kunci Firebase.bat` does this with the key file from your Downloads folder).
-5. Push a `v*` tag. GitHub Actions builds the APK and attaches it to a release in your fork. Install that APK.
+5. Add the secret `DERING_BELL` with your relay's bell, `https://<your relay>/bell`, so the app tells your laptop
+   to use it.
+6. Push a `v*` tag. GitHub Actions builds the APK and attaches it to a release in your fork. Install that APK.
 
 ### No Firebase at all
 
