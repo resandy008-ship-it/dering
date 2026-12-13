@@ -7,7 +7,9 @@ yang menelepon.
 [English](README.md) · [Mulai](#mulai) · [Hubungkan ke sistemmu](docs/integrations.md) ·
 [Cara kerja dan privasi](docs/how-it-works.md) · [HP tidak berdering?](docs/masalah.md)
 
-![Cara kerja Dering: agent AI, laptop, relay, HP](docs/diagram.svg)
+[![Demo: agent menunggu, HP berdering, pemilik menjawab dengan suara, agent lanjut bekerja](docs/demo.gif)](docs/demo.mp4)
+
+[▶ Tonton dengan suara (43 detik)](docs/demo.mp4) · ilustrasi dari telepon sungguhan
 
 - **Telepon, bukan chat.** Layar panggilan penuh di atas layar kunci, geser untuk angkat, suara di speaker telinga,
   layar mati saat HP di telinga. Kamu bisa memotong AI saat ia bicara.
@@ -18,6 +20,8 @@ yang menelepon.
   aplikasi AI lain, dan hook untuk Claude Code.
 
 Versi 1.9 · Android 8.1 ke atas · Lisensi Apache-2.0
+
+![Cara kerja Dering: agent AI, laptop, relay, HP](docs/diagram.svg)
 
 ## Untuk apa
 

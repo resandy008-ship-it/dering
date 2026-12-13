@@ -10,7 +10,9 @@ would actually cost something.
 [Bahasa Indonesia](README.id.md) · [Set up](#set-up) · [Connect it](docs/integrations.md) ·
 [How it works and privacy](docs/how-it-works.md) · [Not ringing?](docs/masalah.md)
 
-![How Dering works: AI agent, laptop, relay, phone](docs/diagram.svg)
+[![Demo: an agent waits, the phone rings, the owner answers by voice, the agent goes on](docs/demo.gif)](docs/demo.mp4)
+
+[▶ Watch it with sound (43 s)](docs/demo.mp4) · an illustration of a real call; the app's screens are in Indonesian
 
 Version 1.9 · Android 8.1+ · Apache-2.0
 
@@ -27,6 +29,8 @@ Version 1.9 · Android 8.1+ · Apache-2.0
   a relay on your own free Cloudflare account. The call between phone and laptop is encrypted end to end.
 - **Plugs into anything.** One HTTP call to ring yourself, an MCP connector for Claude and other AI apps, and hooks
   for Claude Code sessions that are stuck waiting for you.
+
+![How Dering works: AI agent, laptop, relay, phone](docs/diagram.svg)
 
 ## Easiest: let Claude set it up
 
