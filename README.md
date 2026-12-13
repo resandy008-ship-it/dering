@@ -38,6 +38,18 @@ Versi 1.8 · Android 8.1 ke atas · Lisensi Apache-2.0
 | Akun Cloudflare | Gratis. Untuk relay, supaya HP bisa dijangkau dari mana saja. Tombol Deploy-nya juga meminta akun GitHub. |
 | Waktu | Sekitar 15 menit. |
 
+## Paling gampang: minta Claude memasangnya
+
+Punya Claude Code (atau asisten AI lain yang bisa menjalankan perintah di laptopmu)? Salin kalimat ini ke Claude:
+
+```text
+Pasang Dering untukku dari https://github.com/resandy008-ship-it/dering. Ikuti docs/claude-setup.md di repo itu.
+```
+
+Claude mengunduh kodenya, memasang relay, menyalakan server, dan memandumu untuk bagian yang memang harus kamu
+lakukan sendiri: masuk ke Cloudflare, mengetik kunci Gemini, dan memasang aplikasi di HP. Kunci tetap kamu yang
+mengetik, bukan Claude. Kalau tidak memakai Claude, ikuti langkah di bawah.
+
 ## Mulai
 
 **1. Di laptop.** Buka halaman [Releases](../../releases/latest), unduh `Source code (zip)`, lalu ekstrak. Klik dua
@@ -133,6 +145,17 @@ answer by voice, and your instruction goes back to the system that called.
 **You need:** an Android phone (8.1+, with Google Play services), a laptop or PC that **stays on and online**
 (Windows, macOS or Linux), a free Gemini key, a free Cloudflare account (the Deploy button also asks for a GitHub
 account), and about 15 minutes. The app's screens are in Indonesian; the AI answers in the language you speak.
+
+### Easiest: let Claude set it up
+
+With Claude Code (or another AI assistant that can run commands on your computer), paste:
+
+```text
+Set up Dering for me from https://github.com/resandy008-ship-it/dering. Follow docs/claude-setup.md in that repo.
+```
+
+It gets the code, deploys the relay, starts the server, and walks you through the parts only you can do (signing in
+to Cloudflare, typing the Gemini key, installing the app on the phone).
 
 ### Set up
 

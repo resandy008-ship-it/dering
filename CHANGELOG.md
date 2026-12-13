@@ -2,6 +2,7 @@
 
 ## 1.8
 
+- `docs/claude-setup.md`: give the repo to Claude and it sets Dering up for you.
 - The released APK rings full screen for everyone: it tells the laptop which bell sends its Firebase messages, and
   that bell is public (contentless pings, one per phone every 10 seconds). ntfy is optional again.
 - One ring, then quiet: after a declined or unanswered call new calls wait 5 minutes, then 10, 20, 40, then 5 again.
