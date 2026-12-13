@@ -26,6 +26,9 @@ if (HERE / ".env").exists():  # KEY=value lines; variables already set win
 PORT = int(os.environ.get("DERING_PORT", 8790))
 HOST = os.environ.get("DERING_HOST", "127.0.0.1")  # 0.0.0.0 = reachable by the phone app on the same Wi-Fi
 MODEL = os.environ.get("DERING_MODEL", "haiku")
+# The call's brain: Claude Code (your Claude plan) or the Gemini API (one free key does speech-to-text too).
+BRAIN = os.environ.get("DERING_BRAIN") or ("claude" if shutil.which("claude") else "gemini")
+GEMINI_MODELS = os.environ.get("DERING_GEMINI_MODELS", "gemini-flash-lite-latest,gemini-3.5-flash-lite").split(",")
 RING_SECONDS = 60
 SYSTEM = """You are on a live voice phone call with your user; everything you write is read aloud.
 Reply in the user's language, in 1 to 3 short spoken sentences: no markdown, emoji, lists, links or IDs.
@@ -37,6 +40,8 @@ You cannot do or check anything yourself: you only talk. The ONLY way anything h
 So whenever the user tells you to do something (send, approve, post, cancel, check, make, change...), always confirm it
 in one short sentence and end with a separate last line: FORWARD: <the instruction, complete, in the user's words,
 with what it refers to from this call; never add a person, place or purpose the user did not say>.
+Write a FORWARD line ONLY when the user's last message clearly told you to do something: never in your opening, never when they only greet you, ask, or say ok. If their answer does not clearly pick one option ("ok" or "iya" to an
+either-or question), ask which one they mean, without a FORWARD line.
 Never say you will do it yourself. Never forward small talk or questions. Never invent names, numbers or facts:
 use only what this prompt and the user told you. A playful or long request (count to 1000, sing, a long list):
 do a short version in one breath and say so, instead of refusing. Name only people listed in this prompt, and do not suggest who should
@@ -102,10 +107,7 @@ class Session:
     while Claude is still writing the rest. The call's report and the system's state go in the system prompt."""
 
     def __init__(self, call):
-        ctx = context()
-        prompt = (SYSTEM + (f"\nCurrent state of the user's systems:\n{ctx}\n" if ctx else "")
-                  + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n"))
-        trace(call, "claude", f"Claude ({MODEL}) disiapkan selama HP berdering, membaca {len(ctx):,} karakter konteks".replace(",", "."))
+        prompt = call_prompt(call, f"Claude ({MODEL})")
         self.proc = subprocess.Popen(
             [shutil.which("claude") or "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--model", MODEL, "--strict-mcp-config",
@@ -143,6 +145,78 @@ class Session:
             self.proc.wait(timeout=5)
         except Exception:
             self.proc.kill()
+
+
+def order_given(asked, said, order):
+    """Did the user really give this order? The small Gemini models forward a guess when the answer to an either-or
+    question is only "ok" (tested 2026-12-13), so a second look decides; Claude does not need it."""
+    q = (f'On a phone call the assistant said: "{asked}"\nThe user answered: "{said}"\n'
+         f'Did the user clearly tell the assistant to do exactly this: "{order}"? A bare "ok", "iya" or a greeting to an '
+         'either-or question is NOT clear; a "ya"/"iya"/"ok" to a yes-no question that proposed exactly this IS clear. '
+         'Answer with JSON {"given": true|false}.')
+    body = json.dumps({"contents": [{"role": "user", "parts": [{"text": q}]}],
+                       "generationConfig": {"responseMimeType": "application/json"}}).encode()
+    for model in GEMINI_MODELS:
+        try:
+            req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model.strip()}:generateContent",
+                                         body, {"Content-Type": "application/json", "x-goog-api-key": gemini_key()})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                text = json.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"]
+            return json.loads(text).get("given") is True
+        except Exception:
+            continue
+    return False  # cannot check: better to ask again than to act on a guess
+
+
+def call_prompt(call, name):
+    """The system prompt of one call: the rules, the state of the user's systems, and why we call."""
+    ctx = context()
+    trace(call, "claude", f"{name} disiapkan selama HP berdering, membaca {len(ctx):,} karakter konteks".replace(",", "."))
+    return (SYSTEM + (f"\nCurrent state of the user's systems:\n{ctx}\n" if ctx else "")
+            + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n"))
+
+
+class GeminiSession:
+    """The call's brain through the Gemini API, for users without Claude Code. Same interface as Session."""
+
+    def __init__(self, call):
+        self.prompt = call_prompt(call, f"Gemini ({GEMINI_MODELS[0]})")
+        self.history, self.lock = [], threading.Lock()
+
+    def turn(self, said, on_sentence=None):
+        with self.lock:
+            self.history.append({"role": "user", "parts": [{"text": said}]})
+            err = None
+            for model in GEMINI_MODELS:
+                out, sent, muted = "", 0, False
+                body = json.dumps({"systemInstruction": {"parts": [{"text": self.prompt}]}, "contents": self.history}).encode()
+                req = urllib.request.Request(
+                    f"https://generativelanguage.googleapis.com/v1beta/models/{model.strip()}:streamGenerateContent?alt=sse",
+                    body, {"Content-Type": "application/json", "x-goog-api-key": gemini_key()})
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        for line in r:
+                            if not line.startswith(b"data: "):
+                                continue
+                            for part in json.loads(line[6:]).get("candidates", [{}])[0].get("content", {}).get("parts", []):
+                                if part.get("thought"):
+                                    continue
+                                out += part.get("text", "")
+                                if on_sentence and not muted:
+                                    sent, muted = speak_ready(out, sent, on_sentence)
+                except Exception as e:  # busy or unknown model: the next one; a half-spoken reply is kept
+                    err = e
+                    if not out:
+                        continue
+                if on_sentence and not muted:
+                    speak_ready(out + "\n", sent, on_sentence)
+                self.history.append({"role": "model", "parts": [{"text": out}]})
+                return out
+            self.history.pop()
+            raise RuntimeError(f"Gemini: {err}")
+
+    def close(self):
+        pass
 
 
 def speak_ready(text, sent, emit):
@@ -201,11 +275,12 @@ def warm(call):
     """Start the call's Claude while the phone rings. The CLI only really starts on its first message
     (~3 s more), so a throwaway turn is sent now and the first real turn is as fast as the rest."""
     try:
-        call["brain"] = Session(call)
+        call["brain"] = Session(call) if BRAIN == "claude" else GeminiSession(call)
         call["ready"].set()
-        call["brain"].turn("(The call is connecting. Reply with just: OK)")
+        if BRAIN == "claude":
+            call["brain"].turn("(The call is connecting. Reply with just: OK)")
     except Exception as e:
-        fail(call, f"Claude did not start: {e}")
+        fail(call, f"The AI did not start: {e}")
     call["ready"].set()
 
 
@@ -587,16 +662,24 @@ class H(BaseHTTPRequestHandler):
             turn = body.get("turn")  # the phone drops sentences of a turn it has talked over
             push = (lambda s: c["voice"].submit(say_to_phone, c, turn, s)) if LINK else None
             t0 = time.time()
-            trace(c, "claude", "Claude menyusun jawaban…")
+            trace(c, "claude", "AI menyusun jawaban…")
             try:
                 speak, fwd = split_forward(brain(c, said, push))
                 trace(c, "claude", f"Jawaban selesai dalam {(time.time() - t0) * 1000:.0f} ms")
             except Exception as e:
                 fail(c, str(e))
                 return self.send(502, {"error": f"Claude did not answer: {e}"})
+            asked = next((t for w, t in reversed(c["log"]) if w == "claude"), "")
             c["log"].append(("claude", speak))
             if not push:
                 c["spoken"].append(speak)
+            if BRAIN == "gemini" and fwd and not all(order_given(asked, said, f) for f in fwd):
+                trace(c, "forward", "Ditahan: jawaban Bos belum jelas memilih, AI bertanya ulang")
+                fwd, again = [], "Maaf, maksudnya pilih yang mana?"
+                speak += " " + again
+                c["log"][-1] = ("claude", speak)
+                if push:
+                    c["voice"].submit(say_to_phone, c, turn, again)
             for f in fwd:
                 forward(c, f)
             return self.send(200, {"heard": said, "say": speak, "forwarded": fwd, "streamed": bool(push)})

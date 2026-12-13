@@ -3,6 +3,7 @@ import json, os, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ["DERING_TOKEN"] = "test"
+os.environ["DERING_BRAIN"] = "claude"  # the fake brain below; the Gemini order check is tested on its own
 got = []
 
 
@@ -95,4 +96,12 @@ server.forward(server.CALLS[cid], "pesan ke asisten")  # goes back to the AI app
 server.hang(server.CALLS[cid], "ended")
 res = json.loads(rpc("tools/call", name="get_call_result", arguments={"call_id": cid})[1])["result"]["content"][0]["text"]
 assert "Call ended" in res and "pesan ke asisten" in res, res
+
+# with Gemini as the brain, an order the user did not clearly give is held back and the AI asks again
+server.BRAIN, real_check = "gemini", server.order_given
+server.order_given = lambda asked, said, order: False
+c = server.new_call(by="user")
+r = api("/say", {"id": c["id"], "text": "kirim"})[1]
+assert r["forwarded"] == [] and "Maaf" in r["say"], r
+server.BRAIN, server.order_given = "claude", real_check
 print("ok")
