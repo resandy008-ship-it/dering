@@ -791,7 +791,8 @@ class H(BaseHTTPRequestHandler):
             trace(c, "live", "Telepon diangkat di HP")
             return self.send(200, public(c))
         if self.path == "/hangup":
-            hang(c, "ended" if c["state"] == "live" else "missed")
+            if c["state"] in ("ringing", "live"):  # a second hangup (two screens, a retry) must not turn a call into a missed one
+                hang(c, "ended" if c["state"] == "live" else "missed")
             return self.send(200, public(c))
         if self.path in ("/say", "/hear"):  # one spoken turn from the user -> Claude's spoken reply
             if c["state"] != "live":

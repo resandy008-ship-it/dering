@@ -110,6 +110,12 @@ _t.sleep(0.2)
 assert woken and woken[0]["id"] == c["id"], woken
 c["state"] = "ended"
 
+# a second hangup keeps an ended call ended
+c = server.new_call("tes tutup dua kali", by="agent")
+c["state"] = "live"
+api("/hangup", {"id": c["id"]}); api("/hangup", {"id": c["id"]})
+assert c["state"] == "ended", c["state"]
+
 # the backup ring through ntfy: the topic is made when the app asks for it; a ring the app did not get goes there
 server.NTFY_FILE = pathlib.Path(tempfile.mkdtemp()) / ".ntfy-topic"
 st, info = api("/ntfy")
