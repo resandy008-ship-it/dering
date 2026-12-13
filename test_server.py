@@ -112,7 +112,7 @@ c["state"] = "ended"
 
 # the Firebase ring: the phone's token is stored, and every ring asks the bell to send it
 st, _ = api("/fcm-token", {"token": "bad token"})
-assert st == 400
+assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
 server.FCM_FILE = pathlib.Path(tempfile.mkdtemp()) / ".fcm"
 st, _ = api("/fcm-token", {"token": "fAkE-token:" + "x" * 40})
 assert st == 200 and server.FCM_FILE.read_text().startswith("fAkE"), st
@@ -125,6 +125,33 @@ server.ring_bell({"id": "abc123", "log": []})
 assert json.loads(rung[-1].data) == {"token": "fAkE-token:" + "x" * 40, "id": "abc123"}, rung
 server.urllib.request.urlopen = real_open
 del os.environ["DERING_BELL"]
+
+# a Claude Code session that stopped: ring only if still waiting and Gemini says it needs the user; the answer goes back
+import tempfile as _tf2, json as _j
+d = pathlib.Path(_tf2.mkdtemp())
+tr = d / "s.jsonl"
+tr.write_text(_j.dumps({"type": "custom-title", "customTitle": "Cari klien"}) + "\n" + _j.dumps(
+    {"type": "assistant", "message": {"content": [{"type": "text", "text": "Klien Dressmate minta harga, perlu jawabanmu."}]}}) + "\n")
+server.WAIT_SECONDS, server.ANSWERS = 0, d / "answers"
+real_gj, real_nc = server.gemini_json, server.new_call
+server.gemini_json = lambda q: {"urgent": "Dressmate" in q, "say": "Klien menunggu harga."}
+calls = []
+def fake_call(text, ref=None, why="", source="", **k):
+    c = {"id": "w1", "state": "ended", "log": [("user", "Bilang besok saya kabari"), ("claude", "Baik")], "text": text, "source": source}
+    calls.append(c)
+    return c
+server.new_call = fake_call
+server.waiting("sess1", str(tr))
+assert calls and calls[0]["source"] == "mcp" and "Cari klien" in calls[0]["text"], calls
+assert "besok saya kabari" in (d / "answers" / "sess1.md").read_text(encoding="utf-8")
+server.waiting("sess1", str(tr))
+assert len(calls) == 1  # not twice within 15 minutes
+server.gemini_json = lambda q: {"urgent": False}
+server.waiting("sess2", str(tr))
+assert len(calls) == 1  # not urgent: no ring
+st, _ = api("/waiting", {"session": ""})
+assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
+server.gemini_json, server.new_call = real_gj, real_nc
 
 # a second hangup keeps an ended call ended
 c = server.new_call("tes tutup dua kali", by="agent")

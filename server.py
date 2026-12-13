@@ -155,6 +155,11 @@ def order_given(asked, said, order):
          f'Did the user clearly tell the assistant to do exactly this: "{order}"? A bare "ok", "iya" or a greeting to an '
          'either-or question is NOT clear; a "ya"/"iya"/"ok" to a yes-no question that proposed exactly this IS clear. '
          'Answer with JSON {"given": true|false}.')
+    return gemini_json(q).get("given") is True  # cannot check: better to ask again than to act on a guess
+
+
+def gemini_json(q):
+    """One question to Gemini, answered as a JSON object; {} when no model answers."""
     body = json.dumps({"contents": [{"role": "user", "parts": [{"text": q}]}],
                        "generationConfig": {"responseMimeType": "application/json"}}).encode()
     for model in GEMINI_MODELS:
@@ -162,11 +167,75 @@ def order_given(asked, said, order):
             req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model.strip()}:generateContent",
                                          body, {"Content-Type": "application/json", "x-goog-api-key": gemini_key()})
             with urllib.request.urlopen(req, timeout=15) as r:
-                text = json.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text).get("given") is True
+                return json.loads(json.loads(r.read())["candidates"][0]["content"]["parts"][0]["text"])
         except Exception:
             continue
-    return False  # cannot check: better to ask again than to act on a guess
+    return {}
+
+
+# Claude Code sessions that stopped and may be waiting for the user (hooks/waiting.py tells us when one stops).
+WAIT_SECONDS = int(os.environ.get("DERING_WAIT_SECONDS", 150))
+ANSWERS = HERE / "answers"  # the user's answer on such a call, handed to the session on its next prompt
+WAITS, RUNG = {}, {}  # session -> its latest stop (a newer one cancels the older wait); session -> when we last rang
+
+
+def session_tail(transcript, since=0):
+    """(title, last assistant text, whether anyone wrote after byte `since`) from a Claude Code transcript.
+    Only the tail is read: a long session's log is hundreds of MB."""
+    size = transcript.stat().st_size
+    with open(transcript, "rb") as h:
+        h.seek(max(0, min(since, size - 2_000_000)))
+        lines = h.read().decode("utf-8", "replace").splitlines()
+    title, last, moved, at = transcript.parent.name, "", False, max(0, min(since, size - 2_000_000))
+    for line in lines:
+        start, at = at, at + len(line.encode("utf-8", "replace")) + 1
+        try:
+            o = json.loads(line)
+        except ValueError:
+            continue
+        if o.get("type") == "custom-title":
+            title = o.get("customTitle") or title
+        if o.get("type") == "assistant":
+            last = "\n".join(c.get("text", "") for c in o.get("message", {}).get("content", []) if c.get("type") == "text") or last
+        if since and start >= since and o.get("type") in ("user", "assistant", "queue-operation"):
+            moved = True
+    return title, last, moved
+
+
+def waiting(session, transcript):
+    """A session stopped. If it is still waiting WAIT_SECONDS later and what it last said needs the user (blocked, a
+    decision, a lead to act on now), ring. The user's answer goes back to that session, not to the office."""
+    mark = object()
+    WAITS[session] = mark
+    t = Path(transcript)
+    if not t.is_file():
+        return
+    since = t.stat().st_size
+    time.sleep(WAIT_SECONDS)
+    if WAITS.get(session) is not mark or time.time() - RUNG.get(session, 0) < 900:
+        return
+    title, last, moved = session_tail(t, since)
+    if moved or not last.strip():
+        return  # the user answered, or the session went on by itself
+    v = gemini_json(
+        f'An AI assistant (a Claude Code session named "{title}") stopped with this message and nobody has answered for '
+        f'{WAIT_SECONDS // 60} minutes:\n"""{last[-3000:]}"""\nShould we phone its owner now? Only if it cannot go on '
+        'without a human (a login, an approval, a question that blocks the work, an error it cannot fix) or found something '
+        'the owner must act on soon (a client or lead waiting for an answer). A report, a summary, "nothing new", '
+        'or a question that can wait is NOT urgent. Answer JSON {"urgent": true|false, "say": "one short sentence in '
+        'Indonesian telling the owner what it needs"}.')
+    if v.get("urgent") is not True:
+        return
+    RUNG[session] = time.time()
+    c = new_call(f'Sesi Claude Code "{title}" menunggu kamu: {v.get("say", "")}\n\nPesan terakhirnya:\n{last[-1500:]}',
+                 ref="sesi:" + session, why=str(v.get("say", "")), source="mcp")
+    while c["state"] in ("ringing", "live"):
+        time.sleep(2)
+    said = [f"{'Bos' if w == 'user' else 'Perintah'}: {x}" for w, x in c["log"] if w in ("user", "forward")]
+    if c["state"] == "ended" and said:
+        ANSWERS.mkdir(exist_ok=True)
+        (ANSWERS / f"{session}.md").write_text("Bos menjawab lewat telepon Dering saat sesi ini menunggu:\n" + "\n".join(said),
+                                              encoding="utf-8")
 
 
 def call_prompt(call, name):
@@ -798,6 +867,14 @@ class H(BaseHTTPRequestHandler):
             if not re.fullmatch(r"https://[^\s/]+/\S*", url) or len(url) > 1000:
                 return self.send(400, {"error": "url must be an https URL"})
             PUSH_FILE.write_text(url)
+            return self.send(200, {"ok": True})
+        if self.path == "/waiting":  # a Claude Code session stopped (hooks/waiting.py); local only
+            if not local:
+                return self.send(401, {"error": "local only"})
+            session = re.sub(r"[^\w-]", "", str(body.get("session", "")))[:64]
+            if not session:
+                return self.send(400, {"error": "session is required"})
+            threading.Thread(target=waiting, args=(session, str(body.get("transcript", ""))), daemon=True).start()
             return self.send(200, {"ok": True})
         if self.path == "/call":  # your system rings you
             if not str(body.get("text", "")).strip():
