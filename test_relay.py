@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 os.environ["DERING_TOKEN"] = "test"
+os.environ["DERING_BRAIN"] = "claude"  # the fake brain; also on machines without Claude Code (CI)
 import pair, server, ws  # noqa: E402
 
 # sealing: round trip, and refusals for the wrong key, the wrong box, or a changed byte
