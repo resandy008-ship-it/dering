@@ -31,7 +31,7 @@ import java.util.Set;
 public class RingService extends Service {
     static final String CH_SERVICE = "service", CH_CALLS = "calls", CH_MISSED = "missed";
     static final int ID_SERVICE = 1, ID_CALL = 2;
-    static volatile String lastStatus = "Belum tersambung";
+    static volatile String lastStatus = Ui.t("Belum tersambung", "Not connected yet");
     static volatile boolean alive;  // false again in a new process: the watchdog then restarts the service
 
     private volatile boolean running;
@@ -54,15 +54,16 @@ public class RingService extends Service {
     private final Runnable done = this::stopSelf;
 
     static void channels(Context c) {
+        Api.prefs(c);  // the channel names follow the app's language
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH_SERVICE, "Siaga (boleh disembunyikan)", NotificationManager.IMPORTANCE_MIN));
-        NotificationChannel calls = new NotificationChannel(CH_CALLS, "Panggilan masuk", NotificationManager.IMPORTANCE_HIGH);
+        nm.createNotificationChannel(new NotificationChannel(CH_SERVICE, Ui.t("Siaga (boleh disembunyikan)", "Standby (you can hide it)"), NotificationManager.IMPORTANCE_MIN));
+        NotificationChannel calls = new NotificationChannel(CH_CALLS, Ui.t("Panggilan masuk", "Incoming call"), NotificationManager.IMPORTANCE_HIGH);
         calls.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
         calls.enableVibration(true);
         calls.setVibrationPattern(new long[]{0, 800, 400, 800});
         nm.createNotificationChannel(calls);
-        nm.createNotificationChannel(new NotificationChannel(CH_MISSED, "Panggilan terlewat", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel(CH_MISSED, Ui.t("Panggilan terlewat", "Missed calls"), NotificationManager.IMPORTANCE_LOW));
     }
 
     @Override
@@ -77,8 +78,8 @@ public class RingService extends Service {
         channels(this);
         Notification n = new Notification.Builder(this, CH_SERVICE)
                 .setSmallIcon(R.drawable.ic_notify)
-                .setContentTitle("Dering aktif")
-                .setContentText(Dnd.on(this) ? "Jangan ganggu: " + Dnd.label(this).toLowerCase() : "Siap menerima telepon dari agent")
+                .setContentTitle(Ui.t("Dering aktif", "Dering is on"))
+                .setContentText(Dnd.on(this) ? Ui.t("Jangan ganggu: ", "Do not disturb: ") + Dnd.label(this).toLowerCase() : Ui.t("Siap menerima telepon dari agent", "Ready for calls from your agents"))
                 .setShowWhen(false)
                 .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
                 .build();
@@ -87,7 +88,7 @@ public class RingService extends Service {
         if (intent != null && "ring".equals(intent.getAction()) && intent.getStringExtra("id") != null) {
             try {  // woken by Firebase: ring at once; the relay brings the report, and the same call is not rung twice
                 ringOnce(new JSONObject().put("id", intent.getStringExtra("id")).put("state", "ringing")
-                        .put("text", "Agent menelepon. Angkat untuk mendengar laporannya."));
+                        .put("text", Ui.t("Agent menelepon. Angkat untuk mendengar laporannya.", "An agent is calling. Answer to hear its report.")));
             } catch (Exception ignored) {
             }
         }
@@ -117,7 +118,7 @@ public class RingService extends Service {
                     String log = RelayLink.takeHistory(this);
                     if (!log.isEmpty()) Api.call(this, "/phone-log", new JSONObject().put("log", log).toString());
                 } catch (Exception e) {
-                    lastStatus = "Laptop tidak menjawab: " + e.getMessage();
+                    lastStatus = Ui.t("Laptop tidak menjawab: ", "Laptop not answering: ") + e.getMessage();
                 }
             };
             link.keepOpen();
@@ -131,7 +132,7 @@ public class RingService extends Service {
         try {
             if ("ringing".equals(c.getString("state")) && seen.add(c.getString("id"))) ring(c);
         } catch (Exception e) {
-            lastStatus = "Gagal berdering: " + e.getMessage();
+            lastStatus = Ui.t("Gagal berdering: ", "Couldn't ring: ") + e.getMessage();
         }
     }
 
@@ -139,15 +140,15 @@ public class RingService extends Service {
     private void loop() {
         while (running) {
             try {
-                if (!Api.configured(this)) { lastStatus = "Alamat server belum diisi"; Thread.sleep(5000); continue; }
+                if (!Api.configured(this)) { lastStatus = Ui.t("Alamat server belum diisi", "No server address yet"); Thread.sleep(5000); continue; }
                 if (Api.relay(this)) { Thread.sleep(5000); continue; }  // the relay pushes rings instead
                 JSONArray calls = new JSONArray(Api.call(this, "/calls?wait=25", null));
-                lastStatus = "Tersambung";
+                lastStatus = Ui.t("Tersambung", "Connected");
                 for (int i = 0; i < calls.length(); i++) ringOnce(calls.getJSONObject(i));
             } catch (InterruptedException e) {
                 return;
             } catch (Exception e) {
-                lastStatus = "Server tidak terjangkau: " + e.getMessage();
+                lastStatus = Ui.t("Server tidak terjangkau: ", "Server unreachable: ") + e.getMessage();
                 try { Thread.sleep(5000); } catch (InterruptedException ie) { return; }
             }
         }
@@ -161,7 +162,7 @@ public class RingService extends Service {
             }).start();
             getSystemService(NotificationManager.class).notify(id.hashCode(), new Notification.Builder(this, CH_MISSED)
                     .setSmallIcon(R.drawable.ic_call)
-                    .setContentTitle("Panggilan terlewat (jangan ganggu)")
+                    .setContentTitle(Ui.t("Panggilan terlewat (jangan ganggu)", "Missed call (do not disturb)"))
                     .setContentText(c.getString("text"))
                     .setStyle(new Notification.BigTextStyle().bigText(c.getString("text")))
                     .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
@@ -177,7 +178,7 @@ public class RingService extends Service {
         Notification.Builder b = new Notification.Builder(this, CH_CALLS)
                 .setSmallIcon(R.drawable.ic_call)
                 .setColor(Ui.GREEN)
-                .setContentTitle("Claude menelepon")
+                .setContentTitle(Ui.t("Claude menelepon", "Claude is calling"))
                 .setContentText(c.getString("text"))
                 .setCategory(Notification.CATEGORY_CALL)
                 .setFullScreenIntent(pi, true)

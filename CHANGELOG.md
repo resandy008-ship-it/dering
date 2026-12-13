@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10
+
+- The app speaks English too: it follows the phone's language, or pick Bahasa Indonesia or English in Settings.
+  The phone's own voice on a call follows it.
+
 ## 1.9
 
 - One urgency gate for every AI call: it rings only when waiting would cost something (a person waiting right now,

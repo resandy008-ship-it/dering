@@ -49,7 +49,7 @@ final class RelayLink extends WebSocketListener {
     volatile Consumer<JSONObject> onRing;     // a pushed call
     volatile Consumer<JSONObject> onSay;      // a sentence of Claude's reply, pushed as soon as it is written
     volatile Runnable onConnected;            // ask for calls that rang while we were away
-    static volatile String state = "Belum tersambung";
+    static volatile String state = Ui.t("Belum tersambung", "Not connected yet");
     /** What happened to the connection, with times, kept in a file so it survives the system killing the app.
      *  Sent to the laptop on every reconnect, to see why rings got lost. */
     static synchronized void note(Context c, String what) {
@@ -83,7 +83,7 @@ final class RelayLink extends WebSocketListener {
             if (s == null) return;
             if (System.currentTimeMillis() - lastPong > 70_000) {  // half-open (e.g. after WiFi -> data): rings would be lost
                 s.cancel();
-                dropped(s, "relay tidak menjawab, menyambung ulang");
+                dropped(s, Ui.t("relay tidak menjawab, menyambung ulang", "relay not answering, reconnecting"));
                 return;
             }
             s.send("ping");
@@ -155,10 +155,10 @@ final class RelayLink extends WebSocketListener {
                     .put("method", body == null ? "GET" : "POST").put("path", path).put("body", body == null ? JSONObject.NULL : body);
             String frame = new JSONObject().put("reply", rid)
                     .put("m", Seal.seal(key, "laptop", req.toString().getBytes(StandardCharsets.UTF_8), null)).toString();
-            if (!socket().send(frame)) throw new IOException("relay tidak tersambung");
+            if (!socket().send(frame)) throw new IOException(Ui.t("relay tidak tersambung", "relay not connected"));
             JSONObject f = q.poll(200, TimeUnit.SECONDS);  // /say waits for Claude
-            if (f == null) throw new IOException("laptop tidak menjawab");
-            if (f.optBoolean("offline")) throw new IOException("laptop sedang offline");
+            if (f == null) throw new IOException(Ui.t("laptop tidak menjawab", "laptop not answering"));
+            if (f.optBoolean("offline")) throw new IOException(Ui.t("laptop sedang offline", "laptop is offline"));
             if (f.has("error")) throw new IOException(f.getString("error"));
             JSONObject a = new JSONObject(new String(Seal.unseal(key, rid, f.getString("m")), StandardCharsets.UTF_8));
             return new String[]{String.valueOf(a.getInt("status")), a.getString("body")};
@@ -174,7 +174,7 @@ final class RelayLink extends WebSocketListener {
     @Override
     public void onOpen(WebSocket ws, Response response) {
         lastPong = System.currentTimeMillis();
-        state = "Tersambung lewat relay";
+        state = Ui.t("Tersambung lewat relay", "Connected through the relay");
         note(app, "tersambung ke relay");
         Runnable r = onConnected;
         if (r != null) new Thread(r).start();
@@ -212,11 +212,11 @@ final class RelayLink extends WebSocketListener {
         try {
             ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
             android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
-            String net = ni == null ? "tanpa jaringan" : ni.getTypeName() + " " + ni.getDetailedState();
-            String saver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ? ", penghemat data" : "";
+            String net = ni == null ? Ui.t("tanpa jaringan", "no network") : ni.getTypeName() + " " + ni.getDetailedState();
+            String saver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ? Ui.t(", penghemat data", ", data saver") : "";
             android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
-            return net + saver + (pm.isDeviceIdleMode() ? ", doze" : "") + (pm.isPowerSaveMode() ? ", hemat daya" : "")
-                    + (pm.isIgnoringBatteryOptimizations(app.getPackageName()) ? "" : ", dioptimasi baterai");
+            return net + saver + (pm.isDeviceIdleMode() ? ", doze" : "") + (pm.isPowerSaveMode() ? Ui.t(", hemat daya", ", battery saver") : "")
+                    + (pm.isIgnoringBatteryOptimizations(app.getPackageName()) ? "" : Ui.t(", dioptimasi baterai", ", battery optimized"));
         } catch (Exception e) {
             return "?";
         }
@@ -224,12 +224,12 @@ final class RelayLink extends WebSocketListener {
 
     @Override
     public void onClosed(WebSocket ws, int code, String reason) {
-        dropped(ws, "relay menutup koneksi");
+        dropped(ws, Ui.t("relay menutup koneksi", "relay closed the connection"));
     }
 
     @Override
     public void onFailure(WebSocket ws, Throwable t, Response response) {
-        dropped(ws, "relay tidak terjangkau: " + t.getMessage());
+        dropped(ws, Ui.t("relay tidak terjangkau: ", "relay unreachable: ") + t.getMessage());
     }
 
     private void dropped(WebSocket ws, String why) {

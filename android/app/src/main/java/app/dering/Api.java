@@ -16,7 +16,9 @@ final class Api {
     private Api() {}
 
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences("Dering", Context.MODE_PRIVATE);
+        SharedPreferences p = c.getSharedPreferences("Dering", Context.MODE_PRIVATE);
+        Ui.lang = p.getString("lang", "");
+        return p;
     }
 
     static boolean relay(Context c) {

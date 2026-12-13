@@ -35,8 +35,8 @@ final class Dnd {
     }
 
     static String label(Context c) {
-        if (!on(c)) return "Mati";
+        if (!on(c)) return Ui.t("Mati", "Off");
         long u = until(c);
-        return u == FOREVER ? "Aktif sampai dimatikan" : "Aktif sampai " + new SimpleDateFormat("HH.mm", Locale.ROOT).format(new Date(u));
+        return u == FOREVER ? Ui.t("Aktif sampai dimatikan", "On until turned off") : Ui.t("Aktif sampai ", "On until ") + new SimpleDateFormat("HH.mm", Locale.ROOT).format(new Date(u));
     }
 }

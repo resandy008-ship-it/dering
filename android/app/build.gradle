@@ -15,8 +15,8 @@ android {
         applicationId "app.dering"
         minSdk 27
         targetSdk 35
-        versionCode 22
-        versionName "1.9"
+        versionCode 23
+        versionName "1.10"
         // The bell that sends this build's Firebase messages (it holds the Firebase key): the laptop learns it from the app.
         buildConfigField "String", "BELL", "\"" + (System.getenv("DERING_BELL") ?: "") + "\""
     }

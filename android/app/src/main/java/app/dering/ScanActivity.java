@@ -38,11 +38,12 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Api.prefs(this);  // loads the language picked in Pengaturan
         FrameLayout root = new FrameLayout(this);
         SurfaceView view = new SurfaceView(this);
         root.addView(view);
         TextView hint = new TextView(this);
-        hint.setText("Arahkan ke QR di halaman \"Sambungkan HP\" di laptop");
+        hint.setText(Ui.t("Arahkan ke QR di halaman \"Sambungkan HP\" di laptop", "Point at the QR on the laptop's \"Sambungkan HP\" page"));
         hint.setTextColor(Color.WHITE);
         hint.setBackgroundColor(0x99000000);
         hint.setTextSize(18);
@@ -84,7 +85,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
             cam.startPreview();
         } catch (Exception e) {
             release();
-            setResult(RESULT_CANCELED, new Intent().putExtra("error", "Kamera tidak bisa dibuka: " + e.getMessage()));
+            setResult(RESULT_CANCELED, new Intent().putExtra("error", Ui.t("Kamera tidak bisa dibuka: ", "Couldn't open the camera: ") + e.getMessage()));
             finish();
         }
     }

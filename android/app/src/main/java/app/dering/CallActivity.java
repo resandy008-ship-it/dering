@@ -49,8 +49,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * sentence of Claude's reply as soon as it is written, so Claude starts talking before it has finished thinking.
  */
 public class CallActivity extends Activity {
-    private static final String LANG = "id-ID";
-    private final Handler h = new Handler(Looper.getMainLooper());
+        private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
     private final AtomicInteger speaking = new AtomicInteger();  // utterances queued in the TTS and not yet done
     private final Vad vad = new Vad();
@@ -79,6 +78,7 @@ public class CallActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Api.prefs(this);  // loads the language picked in Pengaturan
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Ui.BG2);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -125,9 +125,9 @@ public class CallActivity extends Activity {
 
         controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER);
-        muteBtn = new Ui.Round(this, R.drawable.ic_mic_off, "Bisukan", 64, Ui.CARD);
+        muteBtn = new Ui.Round(this, R.drawable.ic_mic_off, Ui.t("Bisukan", "Mute"), 64, Ui.CARD);
         speakerBtn = new Ui.Round(this, R.drawable.ic_speaker, "Speaker", 64, Ui.CARD);
-        textBtn = new Ui.Round(this, R.drawable.ic_subtitles, "Teks", 64, Ui.CARD);
+        textBtn = new Ui.Round(this, R.drawable.ic_subtitles, Ui.t("Teks", "Text"), 64, Ui.CARD);
         for (View v : new View[]{muteBtn, speakerBtn, textBtn})
             controls.addView(v, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         controls.setVisibility(View.GONE);
@@ -136,7 +136,7 @@ public class CallActivity extends Activity {
         end = new Ui.Round(this, R.drawable.ic_call_end, "", 76, Ui.RED);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         elp.topMargin = Ui.dp(this, 36);
-        end.icon.setContentDescription("Tutup telepon");
+        end.icon.setContentDescription(Ui.t("Tutup telepon", "Hang up"));
         root.addView(end, elp);
 
         swipe = new SwipeToAnswer(this);
@@ -145,10 +145,10 @@ public class CallActivity extends Activity {
 
         am = getSystemService(AudioManager.class);
         tts = new TextToSpeech(this, s -> {
-            int lang = tts.setLanguage(Locale.forLanguageTag(LANG));
+            int lang = tts.setLanguage(Locale.forLanguageTag(Ui.en() ? "en-US" : "id-ID"));
             tts.setAudioAttributes(CALL_AUDIO);  // the voice is the one picked in Android's text-to-speech settings
             if (lang < 0) h.post(() -> {  // no Indonesian voice: Indonesian would be read with an English accent
-                log.append("\n\n⚠️ Suara bahasa Indonesia belum terpasang di HP. Pasang lewat layar yang terbuka.");
+                log.append(Ui.t("\n\n⚠️ Suara bahasa Indonesia belum terpasang di HP. Pasang lewat layar yang terbuka.", "\n\n⚠️ The English voice is not installed on this phone. Install it from the screen that opened."));
                 try { startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)); } catch (Exception ignored) {}
             });
         });
@@ -170,18 +170,18 @@ public class CallActivity extends Activity {
 
         if (getIntent().getBooleanExtra("dial", false)) {
             swipe.setVisibility(View.GONE);
-            status.setText("Menyambungkan…");
+            status.setText(Ui.t("Menyambungkan…", "Connecting…"));
             net.execute(() -> {
                 try {
                     id = new JSONObject(Api.call(this, "/dial", "{}")).getString("id");
-                    h.post(() -> { goLive(); status.setText("Tersambung. Silakan bicara."); });
+                    h.post(() -> { goLive(); status.setText(Ui.t("Tersambung. Silakan bicara.", "Connected. Go ahead and talk.")); });
                 } catch (Exception e) {
-                    h.post(() -> status.setText("Gagal menyambung: " + e.getMessage()));
+                    h.post(() -> status.setText(Ui.t("Gagal menyambung: ", "Couldn't connect: ") + e.getMessage()));
                 }
             });
         } else {
             id = getIntent().getStringExtra("id");
-            status.setText("Panggilan masuk");
+            status.setText(Ui.t("Panggilan masuk", "Incoming call"));
             log.setText(getIntent().getStringExtra("text"));  // the report, to read while it rings
             log.setGravity(Gravity.CENTER);
             end.setVisibility(View.GONE);
@@ -198,7 +198,7 @@ public class CallActivity extends Activity {
             net.execute(() -> {
                 try {
                     String state = new JSONObject(Api.call(this, "/call/" + id, null)).getString("state");
-                    if (!"ringing".equals(state) && !live) h.post(() -> close("Panggilan tak terjawab"));
+                    if (!"ringing".equals(state) && !live) h.post(() -> close(Ui.t("Panggilan tak terjawab", "Missed call")));
                 } catch (Exception ignored) {
                 }
             });
@@ -209,13 +209,13 @@ public class CallActivity extends Activity {
     private void answer() {
         RingService.stopRinging(this);
         swipe.setVisibility(View.GONE);
-        status.setText("Menyambungkan…");
+        status.setText(Ui.t("Menyambungkan…", "Connecting…"));
         net.execute(() -> {
             try {
                 Api.call(this, "/answer", new JSONObject().put("id", id).toString());
                 h.post(() -> { goLive(); log.setText(""); turn("Halo?"); });  // Claude opens with the report
             } catch (Exception e) {
-                h.post(() -> close("Gagal mengangkat: " + e.getMessage()));
+                h.post(() -> close(Ui.t("Gagal mengangkat: ", "Couldn't answer: ") + e.getMessage()));
             }
         });
     }
@@ -292,7 +292,7 @@ public class CallActivity extends Activity {
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(min, Vad.FRAME * 2 * 10));
             if (ar.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException();
         } catch (Exception e) {
-            h.post(() -> status.setText("Izin mikrofon belum diberikan"));
+            h.post(() -> status.setText(Ui.t("Izin mikrofon belum diberikan", "Microphone permission not granted")));
             return;
         }
         if (AcousticEchoCanceler.isAvailable()) {
@@ -348,7 +348,7 @@ public class CallActivity extends Activity {
         int t = ++nextTurn;
         pending = t;
         if (said != null) begin(t);
-        if (!claudeTalking()) status.setText("Claude berpikir…");
+        if (!claudeTalking()) status.setText(Ui.t("Claude berpikir…", "Claude is thinking…"));
         net.execute(() -> {
             try {
                 JSONObject req = new JSONObject().put("id", id).put("turn", t);
@@ -361,22 +361,22 @@ public class CallActivity extends Activity {
                 h.post(() -> {
                     if (t < turnNo) return;  // a newer turn already started
                     if (heard.isEmpty()) {   // noise, or Claude's own echo
-                        if (!claudeTalking()) status.setText("Mendengarkan…");
+                        if (!claudeTalking()) status.setText(Ui.t("Mendengarkan…", "Listening…"));
                         return;
                     }
                     begin(t);
-                    if (pcm != null) log.append("\n\nKamu: " + heard);
+                    if (pcm != null) log.append(Ui.t("\n\nKamu: ", "\n\nYou: ") + heard);
                     log.append("\n\nClaude: " + say);
-                    for (int i = 0; fwd != null && i < fwd.length(); i++) log.append("\n➜ diteruskan: " + fwd.optString(i));
+                    for (int i = 0; fwd != null && i < fwd.length(); i++) log.append(Ui.t("\n➜ diteruskan: ", "\n➜ passed on: ") + fwd.optString(i));
                     if (textBtn.on) logBox.post(() -> logBox.fullScroll(View.FOCUS_DOWN));
                     if (!streamed) speak(say);
-                    else if (!claudeTalking()) status.setText("Mendengarkan…");
+                    else if (!claudeTalking()) status.setText(Ui.t("Mendengarkan…", "Listening…"));
                 });
             } catch (Exception e) {
                 h.post(() -> {
                     if (t < turnNo) return;
                     log.append("\n\n⚠️ " + e.getMessage());
-                    status.setText("Mendengarkan…");
+                    status.setText(Ui.t("Mendengarkan…", "Listening…"));
                 });
             }
         });
@@ -404,7 +404,7 @@ public class CallActivity extends Activity {
 
     private boolean saying(String text) {
         if (!live || text.isEmpty()) return false;
-        status.setText("Claude bicara…");
+        status.setText(Ui.t("Claude bicara…", "Claude is talking…"));
         speaking.incrementAndGet();
         return true;
     }
@@ -450,7 +450,7 @@ public class CallActivity extends Activity {
         if (speaking.decrementAndGet() <= 0) {
             speaking.set(0);
             quietSince = System.currentTimeMillis();
-            if (live) status.setText("Mendengarkan…");
+            if (live) status.setText(Ui.t("Mendengarkan…", "Listening…"));
         }
     }
 
@@ -471,7 +471,7 @@ public class CallActivity extends Activity {
         if (callId != null) new Thread(() -> {  // not behind a /say that is still waiting for Claude
             try { Api.call(this, "/hangup", new JSONObject().put("id", callId).toString()); } catch (Exception ignored) {}
         }).start();
-        close("Panggilan selesai");
+        close(Ui.t("Panggilan selesai", "Call ended"));
     }
 
     private void close(String why) {

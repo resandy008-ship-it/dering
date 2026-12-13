@@ -16,6 +16,18 @@ import android.widget.TextView;
 final class Ui {
     private Ui() {}
 
+    /** The app's language: "" follows the phone, "id" or "en" is the owner's pick in Pengaturan (loaded by Api.prefs). */
+    static volatile String lang = "";
+
+    static boolean en() {
+        return lang.isEmpty() ? !java.util.Locale.getDefault().getLanguage().matches("in|id") : lang.equals("en");
+    }
+
+    /** Every text on screen, in Indonesian and English. */
+    static String t(String id, String en) {
+        return en() ? en : id;
+    }
+
     static final int BG = 0xFF0B1220, BG2 = 0xFF141D33, CARD = 0xFF18223A, TEXT = 0xFFF2F5FA, MUTED = 0xFF8C97AD,
             ACCENT = 0xFF5B9DFF, GREEN = 0xFF22C55E, RED = 0xFFEF4444;
 

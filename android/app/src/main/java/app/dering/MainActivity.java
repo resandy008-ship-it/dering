@@ -25,9 +25,19 @@ public class MainActivity extends Activity {
     private String note = "";
     private final Handler h = new Handler(Looper.getMainLooper());
 
+    private boolean en;
+
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        if (Ui.en() != en) recreate();  // the language was changed in Pengaturan
+    }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Api.prefs(this);  // loads the language picked in Pengaturan
+        en = Ui.en();
         int pad = Ui.dp(this, 24);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -50,7 +60,7 @@ public class MainActivity extends Activity {
         int gp = Ui.dp(this, 12);
         gear.setPadding(gp, gp, gp, gp);
         gear.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 24)));
-        gear.setContentDescription("Pengaturan");
+        gear.setContentDescription(Ui.t("Pengaturan", "Settings"));
         gear.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         bar.addView(gear, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
         root.addView(bar);
@@ -58,7 +68,7 @@ public class MainActivity extends Activity {
         TextView title = Ui.text(this, "Dering", 32, Ui.TEXT, true);
         title.setPadding(0, Ui.dp(this, 12), 0, 0);
         root.addView(title);
-        root.addView(Ui.text(this, "Agent AI-mu menelepon saat butuh keputusanmu.", 16, Ui.MUTED, false));
+        root.addView(Ui.text(this, Ui.t("Agent AI-mu menelepon saat butuh keputusanmu.", "Your AI agents call you when they need your decision."), 16, Ui.MUTED, false));
 
         // connection state
         LinearLayout card = new LinearLayout(this);
@@ -73,14 +83,14 @@ public class MainActivity extends Activity {
         root.addView(card, spaced(28));
 
         // not paired yet: what to do, in two steps, and one big button
-        guide = Ui.text(this, "Sambungkan ke laptop:\n1. Di laptop, buka \"Sambungkan HP\" (kode QR muncul).\n"
-                + "2. Ketuk tombol di bawah, lalu arahkan kamera ke kodenya.", 15, Ui.TEXT, false);
+        guide = Ui.text(this, Ui.t("Sambungkan ke laptop:\n1. Di laptop, buka \"Sambungkan HP\" (kode QR muncul).\n", "Connect to your laptop:\n1. On the laptop, open \"Sambungkan HP\" (the pairing page with a QR code).\n")
+                + Ui.t("2. Ketuk tombol di bawah, lalu arahkan kamera ke kodenya.", "2. Tap the button below and point the camera at the code."), 15, Ui.TEXT, false);
         guide.setLineSpacing(0, 1.3f);
         root.addView(guide, spaced(24));
-        scan = Ui.button(this, "Scan QR dari laptop", R.drawable.ic_qr, Ui.ACCENT);
+        scan = Ui.button(this, Ui.t("Scan QR dari laptop", "Scan QR from laptop"), R.drawable.ic_qr, Ui.ACCENT);
         scan.setOnClickListener(v -> scan());
         root.addView(scan, spaced(16));
-        dial = Ui.button(this, "Telepon agent", R.drawable.ic_call, Ui.GREEN);
+        dial = Ui.button(this, Ui.t("Telepon agent", "Call your agent"), R.drawable.ic_call, Ui.GREEN);
         dial.setOnClickListener(v -> startActivity(new Intent(this, CallActivity.class).putExtra("dial", true)));
         root.addView(dial, spaced(20));
         setContentView(scroll);
@@ -113,7 +123,7 @@ public class MainActivity extends Activity {
         if (text != null && text.contains("/setup#")) {
             save(text, "");
         } else {
-            note = data.hasExtra("error") ? data.getStringExtra("error") + "\n" : "Itu bukan QR Dering. Buka \"Sambungkan HP\" di laptop.\n";
+            note = data.hasExtra("error") ? data.getStringExtra("error") + "\n" : Ui.t("Itu bukan QR Dering. Buka \"Sambungkan HP\" di laptop.\n", "That is not a Dering QR. Open \"Sambungkan HP\" on the laptop.\n");
         }
     }
 
@@ -153,7 +163,7 @@ public class MainActivity extends Activity {
         } else if (s != null && t != null) {
             save(s, t);
         } else {
-            note = "Link setup tidak lengkap. Salin ulang link dari laptop.\n";
+            note = Ui.t("Link setup tidak lengkap. Salin ulang link dari laptop.\n", "The setup link is incomplete. Copy it again from the laptop.\n");
         }
     }
 
@@ -181,9 +191,9 @@ public class MainActivity extends Activity {
 
     private void tick() {
         String state = Api.relay(this) ? RelayLink.state : RingService.lastStatus;
-        boolean ok = state.startsWith("Tersambung"), quiet = Dnd.on(this), paired = Api.configured(this);
-        status.setText(note + (ok ? (quiet ? "Tersambung · jangan ganggu" : "Aktif · tersambung ke laptop")
-                : paired ? state : "Belum tersambung ke laptop."));
+        boolean ok = state.startsWith(Ui.t("Tersambung", "Connected")), quiet = Dnd.on(this), paired = Api.configured(this);
+        status.setText(note + (ok ? (quiet ? Ui.t("Tersambung · jangan ganggu", "Connected · do not disturb") : Ui.t("Aktif · tersambung ke laptop", "On · connected to the laptop"))
+                : paired ? state : Ui.t("Belum tersambung ke laptop.", "Not connected to the laptop yet.")));
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
         g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
         g.setColor(ok ? (quiet ? 0xFFA78BFA : Ui.GREEN) : paired ? 0xFFF59E0B : Ui.MUTED);

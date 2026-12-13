@@ -39,7 +39,7 @@ final class SwipeToAnswer extends View {
         pulse.setDuration(1600);
         pulse.setRepeatCount(ValueAnimator.INFINITE);
         pulse.addUpdateListener(a -> { phase = (float) a.getAnimatedValue(); invalidate(); });
-        setContentDescription("Panggilan masuk. Geser ke atas untuk mengangkat, ke bawah untuk menolak.");
+        setContentDescription(Ui.t("Panggilan masuk. Geser ke atas untuk mengangkat, ke bawah untuk menolak.", "Incoming call. Swipe up to answer, down to decline."));
     }
 
     @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); pulse.start(); }
@@ -55,9 +55,9 @@ final class SwipeToAnswer extends View {
         float k = Math.max(-1, Math.min(1, offset / t));  // -1 = fully up (answer), 1 = fully down (decline)
 
         text.setColor(blend(Ui.MUTED, Ui.GREEN, Math.max(0, -k)));
-        c.drawText("Angkat", cx, 18 * d, text);
+        c.drawText(Ui.t("Angkat", "Answer"), cx, 18 * d, text);
         text.setColor(blend(Ui.MUTED, Ui.RED, Math.max(0, k)));
-        c.drawText("Tolak", cx, getHeight() - 8 * d, text);
+        c.drawText(Ui.t("Tolak", "Decline"), cx, getHeight() - 8 * d, text);
 
         // chevrons that drift upward: the hint to swipe up
         ring.setColor(Ui.MUTED);
@@ -131,8 +131,8 @@ final class SwipeToAnswer extends View {
     @Override
     public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
-        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(ANSWER, "Angkat"));
-        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(DECLINE, "Tolak"));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(ANSWER, Ui.t("Angkat", "Answer")));
+        info.addAction(new AccessibilityNodeInfo.AccessibilityAction(DECLINE, Ui.t("Tolak", "Decline")));
     }
 
     @Override

@@ -12,7 +12,7 @@ would actually cost something.
 
 [![Demo: an agent waits, the phone rings, the owner answers by voice, the agent goes on](docs/demo.gif)](docs/demo.mp4)
 
-[▶ Watch it with sound (43 s)](docs/demo.mp4) · an illustration of a real call; the app's screens are in Indonesian
+[▶ Watch it with sound (43 s)](docs/demo.mp4) · an illustration of a real call
 
 Version 1.9 · Android 8.1+ · Apache-2.0
 
@@ -88,7 +88,7 @@ The AI on the call only talks; it cannot do anything itself. Your instruction is
 ## Limits
 
 - The computer must be on, awake and online. There is no server of ours to stand in for it.
-- Android only, one owner with one phone. The app's screens are in Indonesian; the AI answers in your language.
+- Android only, one owner with one phone. The app speaks English or Indonesian (it follows the phone, or pick one in Settings); the AI answers in your language.
 - A call rings for 60 seconds, then counts as missed. Not for emergencies.
 - Your voice goes to Google (Gemini) for speech to text. Who sees what: [how it works](docs/how-it-works.md).
 

@@ -141,7 +141,7 @@ ke sistem yang menelepon.
 - Suaramu dikirim ke Google (Gemini) untuk diubah jadi teks. Rinciannya, siapa melihat apa, ada di
   [Cara kerja dan privasi](docs/how-it-works.md).
 - Kunci Gemini gratis punya batas pemakaian harian dari Google.
-- Tampilan aplikasi berbahasa Indonesia. AI menjawab dalam bahasa yang kamu pakai.
+- Aplikasi berbahasa Indonesia atau Inggris (ikut bahasa HP, atau pilih di Pengaturan). AI menjawab dalam bahasa yang kamu pakai.
 - HP yang dihentikan paksa (Setelan > Paksa berhenti) tidak berdering sampai Dering dibuka lagi: aturan Android.
 
 ## Bantuan dan kontribusi
