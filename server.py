@@ -435,7 +435,19 @@ def transcribe(pcm):
     raise RuntimeError(err)
 
 
+PAUSE = int(os.environ.get("DERING_PAUSE_SECONDS", 300))  # after an unanswered call; doubles with each one in a row
+QUIET = {"missed": 0, "until": 0.0}  # unanswered calls in a row, and until when new calls wait instead of ringing
+
+
+def answered():
+    """The user is there: calls ring again at once."""
+    QUIET.update(missed=0, until=0.0)
+
+
 def hang(call, state):
+    if state == "missed" and call.get("by") == "agent" and not call.get("test") and call["state"] == "ringing":
+        QUIET["missed"] += 1  # declined or not answered: no new call for 5 minutes, then 10, 20, ...
+        QUIET["until"] = time.time() + PAUSE * 2 ** (QUIET["missed"] - 1)
     call["state"] = state
     trace(call, "end", {"ended": "Telepon ditutup", "missed": "Tidak diangkat"}.get(state, state))
     call["voice"].shutdown(wait=False)
@@ -472,8 +484,9 @@ def forward(call, text):
 
 
 def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
+    held = by == "agent" and not test and time.time() < QUIET["until"]
     c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "source": source,
-         "state": "ringing" if by == "agent" else "live",
+         "state": "missed" if held else "ringing" if by == "agent" else "live",
          "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
          "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}
     with LOCK:
@@ -481,6 +494,12 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
     trace(c, "ring", f"Laporan masuk{' (tes)' if test else ''}: {text}" if by == "agent" else "Bos menelepon Claude dari HP")
     if why:
         trace(c, "gate", f"Penyaring menilai ini keputusan bos: {why}")
+    if held:
+        trace(c, "end", "Tidak berdering: telepon sebelumnya tidak dijawab, HP diam sampai "
+              + time.strftime("%H:%M", time.localtime(QUIET["until"])))
+        return c
+    if by == "user":
+        answered()
     threading.Thread(target=warm, args=(c,), daemon=True).start()
     if LINK and c["state"] == "ringing":
         LINK.push("ring", public(c))  # the phone rings now, without polling
@@ -583,6 +602,9 @@ def mcp_tool(name, args):
             return "message is required", True
         c = new_call("Pesan dari asisten AI Bos (lewat konektor): " + msg, ref="mcp", why="diminta asisten AI lewat konektor",
                      source="mcp")
+        if c["state"] == "missed":  # held: the owner did not answer the last call
+            return ("The owner did not answer the last call, so Dering keeps their phone quiet until "
+                    + time.strftime("%H:%M", time.localtime(QUIET["until"])) + ". Try again after that."), True
         time.sleep(3)  # the relay answers at once when no phone is connected
         if unreachable(c):  # with Firebase the app is asleep until the message wakes it: keep ringing
             hang(c, "missed")
@@ -904,6 +926,7 @@ class H(BaseHTTPRequestHandler):
             if c["state"] != "ringing":
                 return self.send(409, {"error": f"call is {c['state']}"})
             c["state"] = "live"
+            answered()
             trace(c, "live", "Telepon diangkat di HP")
             return self.send(200, public(c))
         if self.path == "/hangup":

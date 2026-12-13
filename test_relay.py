@@ -12,6 +12,7 @@ import tempfile as _tmp, pathlib as _pl  # noqa: E402
 _sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
+server.PAUSE = 0  # no pause after the many declined test calls; tested on its own
 
 # sealing: round trip, and refusals for the wrong key, the wrong box, or a changed byte
 k1, k2 = pair.b64e(b"\1" * 32), pair.b64e(b"\2" * 32)

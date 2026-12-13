@@ -26,6 +26,7 @@ import tempfile as _tmp, pathlib as _pl  # noqa: E402
 _sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
+server.PAUSE = 0  # no pause after the many declined test calls; tested on its own
 
 server.brain = lambda call, said, on_sentence=None: "Siap, saya teruskan.\nFORWARD: kirim semua draf" if "kirim" in said else "Ada 2 draf menunggu."
 server.warm = lambda c: c["ready"].set()  # no real Claude in tests
@@ -156,6 +157,23 @@ assert len(calls) == 1  # not urgent: no ring
 st, _ = api("/waiting", {"session": ""})
 assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
 server.gemini_json, server.new_call = real_gj, real_nc
+
+# declined or unanswered: the next calls wait 5 minutes, then 10; answering lets them ring again
+server.PAUSE = 300
+server.answered()
+c = server.new_call("satu", by="agent")
+api("/hangup", {"id": c["id"]})  # Tolak
+assert c["state"] == "missed" and 290 < server.QUIET["until"] - _t.time() <= 300, server.QUIET
+c2 = server.new_call("dua", by="agent")
+assert c2["state"] == "missed" and server.QUIET["missed"] == 1  # held, not rung, and does not lengthen the pause
+server.QUIET["until"] = 0
+c3 = server.new_call("tiga", by="agent")
+api("/hangup", {"id": c3["id"]})
+assert 590 < server.QUIET["until"] - _t.time() <= 600, server.QUIET  # doubled
+assert server.new_call("tes", by="agent", test=True)["state"] == "ringing"  # the test button always rings
+server.answered()
+assert server.new_call("empat", by="agent")["state"] == "ringing"
+server.PAUSE = 0
 
 # a second hangup keeps an ended call ended
 c = server.new_call("tes tutup dua kali", by="agent")
