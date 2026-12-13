@@ -17,7 +17,7 @@ yang menelepon.
 - **Bisa disambungkan ke apa saja.** Satu panggilan HTTP untuk menelepon dirimu, konektor (MCP) untuk Claude dan
   aplikasi AI lain, dan hook untuk Claude Code.
 
-Versi 1.6 · Android 8.1 ke atas · Lisensi Apache-2.0
+Versi 1.7 · Android 8.1 ke atas · Lisensi Apache-2.0
 
 ## Untuk apa
 
@@ -50,7 +50,7 @@ memasangnya sendiri. Biarkan jendelanya terbuka.
 - Klik **Deploy ke Cloudflare** dan ikuti langkahnya sampai selesai. Salin alamat `https://….workers.dev` yang
   muncul, lalu tempel di kolom relay.
 
-**3. Di HP.** Unduh `Dering-1.6.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
+**3. Di HP.** Unduh `Dering-1.7.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
 "sumber tidak dikenal": izinkan untuk sekali ini). Buka Dering, ketuk **Scan QR dari laptop**, arahkan ke kode QR di
 layar laptop. Kode QR belum tampil? Klik dua kali `Sambungkan HP.bat`, atau buka `http://127.0.0.1:8790/pair`.
 Izinkan semua yang diminta: mikrofon, notifikasi, layar panggilan, baterai.
@@ -59,7 +59,7 @@ Izinkan semua yang diminta: mikrofon, notifikasi, layar panggilan, baterai.
 lalu di Dering buka ikon gerigi > **Cadangan dering lewat ntfy** dan tekan Subscribe. Di ntfy, atur bunyi prioritas
 Max ke nada dering.
 
-> **Jujur soal versi 1.6.** APK di Releases dibangunkan lewat Firebase, cara yang sama dengan aplikasi chat. Sinyal
+> **Jujur soal versi ini.** APK di Releases dibangunkan lewat Firebase, cara yang sama dengan aplikasi chat. Sinyal
 > itu hanya bisa dikirim oleh relay yang memegang kunci Firebase milik APK tersebut, dan relay yang baru kamu pasang
 > tidak memegangnya. Jadi untuk sekarang telepon datang sebagai notifikasi ntfy, kira-kira 20 detik setelah agent
 > menelepon: ketuk untuk mengangkat, lalu bicara seperti biasa. Layar dering penuh baru muncul kalau kamu membangun
@@ -146,7 +146,7 @@ account), and about 15 minutes. The app's screens are in Indonesian; the AI answ
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/resandy008-ship-it/dering/tree/main/worker)
 
-3. **Phone:** install `Dering-1.6.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
+3. **Phone:** install `Dering-1.7.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
    the code on the laptop (`Sambungkan HP.bat`, or `http://127.0.0.1:8790/pair`). Allow the microphone,
    notifications, full-screen calls and "no battery optimisation".
 4. **So the phone sounds when an agent calls:** install [ntfy](https://ntfy.sh), then in Dering open the gear >
@@ -154,7 +154,7 @@ account), and about 15 minutes. The app's screens are in Indonesian; the AI answ
 5. **Try it:** tap **Telepon agent** in the app to talk to the AI, then run
    `python examples/ring.py "Hello, this is a test"` in the Dering folder to make the phone ring.
 
-> **Honest note on 1.6.** The released APK is woken through Firebase, the way messaging apps are. Only a relay that
+> **Honest note on this version.** The released APK is woken through Firebase, the way messaging apps are. Only a relay that
 > holds the Firebase key of that APK can send the wake-up, and the relay you just deployed does not. So for now a
 > call arrives as an ntfy notification about 20 seconds after the agent rings: tap it to answer, then talk as usual.
 > The full-screen ring needs an APK built with
