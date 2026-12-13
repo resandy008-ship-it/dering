@@ -51,6 +51,9 @@
                 android:value="Keeps a connection to the user's own server so their AI agent can ring them" />
         </service>
 
+        <service android:name=".Wake" android:exported="false">
+            <intent-filter><action android:name="org.unifiedpush.android.connector.PUSH_EVENT" /></intent-filter>
+        </service>
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

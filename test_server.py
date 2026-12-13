@@ -97,6 +97,19 @@ server.hang(server.CALLS[cid], "ended")
 res = json.loads(rpc("tools/call", name="get_call_result", arguments={"call_id": cid})[1])["result"]["content"][0]["text"]
 assert "Call ended" in res and "pesan ke asisten" in res, res
 
+# the phone's ntfy address: https only; then every ring also sends a wake-up push
+import tempfile, pathlib, time as _t
+server.PUSH_FILE = pathlib.Path(tempfile.mkdtemp()) / ".push"
+woken = []
+server.wake_phone = woken.append
+assert api("/push", {"url": "http://ntfy.sh/x"})[0] == 400
+assert api("/push", {"url": "https://ntfy.sh/upAbC?up=1"})[0] == 200
+assert server.PUSH_FILE.read_text() == "https://ntfy.sh/upAbC?up=1"
+c = server.new_call("tes bangun", by="agent")
+_t.sleep(0.2)
+assert woken and woken[0]["id"] == c["id"], woken
+c["state"] = "ended"
+
 # with Gemini as the brain, an order the user did not clearly give is held back and the AI asks again
 server.BRAIN, real_check = "gemini", server.order_given
 server.order_given = lambda asked, said, order: False

@@ -13,8 +13,8 @@ android {
         applicationId "app.dering"
         minSdk 27
         targetSdk 35
-        versionCode 13
-        versionName "1.1.1"
+        versionCode 14
+        versionName "1.2"
     }
     if (keystore) {
         signingConfigs {
@@ -36,4 +36,5 @@ android {
 dependencies {
     implementation "com.squareup.okhttp3:okhttp:4.12.0"  // WebSocket to the relay
     implementation "com.google.zxing:core:3.5.3"         // reads the pairing QR, on the phone
+    implementation "org.unifiedpush.android:connector:3.3.6"  // optional wake-up through ntfy (Wake.java)
 }

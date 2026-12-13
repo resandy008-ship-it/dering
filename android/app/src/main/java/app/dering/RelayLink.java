@@ -92,6 +92,11 @@ final class RelayLink extends WebSocketListener {
     }
 
     /** After re-pairing: drop the socket to the old room and connect with the new settings. */
+    /** A wake-up push came: reconnect unless the relay answered a ping lately (a ring may be waiting). */
+    void check() {
+        if (System.currentTimeMillis() - lastPong > 35_000) reset();
+    }
+
     void reset() {
         WebSocket old;
         synchronized (this) {

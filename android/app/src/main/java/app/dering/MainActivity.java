@@ -23,7 +23,7 @@ import android.widget.TextView;
 /** Home: pairing (scan the laptop's QR), the connection state, "call your agent", and the settings that make it ring. */
 public class MainActivity extends Activity {
     private EditText url, token;
-    private TextView status, overlayBtn, dndBtn, alwaysBtn;
+    private TextView status, overlayBtn, dndBtn, alwaysBtn, wakeBtn;
     private View dot;
     private LinearLayout manual;
     private String note = "";
@@ -74,6 +74,15 @@ public class MainActivity extends Activity {
         root.addView(head, spaced(36));
         alwaysBtn = link(root, "", v -> startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
                 Uri.parse("package:" + getPackageName()))));
+        wakeBtn = link(root, "", v -> {
+            if (Wake.available(this)) Wake.register(this);
+            else try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Wake.NTFY)));
+            } catch (android.content.ActivityNotFoundException e) {  // no Play Store: the web page
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + Wake.NTFY)));
+            }
+        });
+        Wake.register(this);  // once ntfy is installed, this links them without a tap
         dndBtn = link(root, "", v -> dndMenu());
         overlayBtn = link(root, "", v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:" + getPackageName()))));
@@ -231,6 +240,11 @@ public class MainActivity extends Activity {
         boolean free = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
         alwaysBtn.setText((free ? "✓ " : "") + "Selalu siaga, seperti WhatsApp\n"
                 + (free ? "Penghemat baterai sudah tidak mematikan Dering." : "Ketuk lalu pilih Izinkan, supaya sistem tidak mematikan Dering."));
+        boolean woken = !Wake.endpoint(this).isEmpty();
+        wakeBtn.setText((woken ? "✓ " : "") + "Bangunkan HP yang tertidur (opsional)\n" + (woken
+                ? "Tersambung ke ntfy. HP yang dimatikan penghemat baterai tetap berdering."
+                : Wake.available(this) ? "Ketuk untuk menyambungkan ke ntfy."
+                : "Untuk HP yang suka mematikan aplikasi (Infinix, Xiaomi, Oppo). Ketuk untuk memasang ntfy dari Play Store."));
         boolean over = Settings.canDrawOverlays(this);
         overlayBtn.setText((over ? "✓ " : "") + "Layar telepon muncul saat HP dipakai\n"
                 + (over ? "Sudah diizinkan." : "Ketuk lalu izinkan \"Tampil di atas aplikasi lain\"."));

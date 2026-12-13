@@ -416,7 +416,23 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
     if LINK and c["state"] == "ringing":
         LINK.push("ring", public(c))  # the phone rings now, without polling
         trace(c, "relay", "Dering dikirim ke HP lewat relay Cloudflare, terenkripsi ujung ke ujung")
+    if c["state"] == "ringing" and PUSH_FILE.exists():
+        threading.Thread(target=wake_phone, args=(c,), daemon=True).start()
     return c
+
+
+PUSH_FILE = HERE / ".push"  # the phone's UnifiedPush address (e.g. ntfy), sent by the app over the sealed link
+
+
+def wake_phone(call):
+    """An empty push to the phone's distributor app (ntfy): it starts Dering again if the battery saver killed it.
+    Nothing about the call is in it; the call itself comes through the relay."""
+    try:
+        req = urllib.request.Request(PUSH_FILE.read_text().strip(), b"ring", {"Content-Encoding": "aes128gcm", "TTL": "60", "Urgency": "high"})
+        urllib.request.urlopen(req, timeout=10).close()
+        trace(call, "relay", "Sinyal bangun dikirim ke HP lewat ntfy")
+    except Exception as e:
+        trace(call, "relay", f"Sinyal bangun lewat ntfy gagal: {e}")
 
 
 MCP_TOOLS = [
@@ -707,6 +723,12 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self.send(400, {"error": "body must be JSON"})
+        if self.path == "/push":  # the phone's wake-up address (Wake.java); an https URL only
+            url = str(body.get("url", ""))
+            if not re.fullmatch(r"https://[^\s/]+/\S*", url) or len(url) > 1000:
+                return self.send(400, {"error": "url must be an https URL"})
+            PUSH_FILE.write_text(url)
+            return self.send(200, {"ok": True})
         if self.path == "/call":  # your system rings you
             if not str(body.get("text", "")).strip():
                 return self.send(400, {"error": "text is required"})

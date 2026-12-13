@@ -87,6 +87,7 @@ public class RingService extends Service {
                 try {
                     JSONArray calls = new JSONArray(Api.call(this, "/calls", null));
                     for (int i = 0; i < calls.length(); i++) ringOnce(calls.getJSONObject(i));
+                    Wake.send(this);
                 } catch (Exception e) {
                     lastStatus = "Laptop tidak menjawab: " + e.getMessage();
                 }
