@@ -21,9 +21,10 @@ Yang dibutuhkan: HP Android, laptop (Windows, macOS atau Linux), kunci Gemini gr
 2. **Halaman setup** terbuka di browser:
    - tempel **kunci Gemini** gratis dari [aistudio.google.com/apikey](https://aistudio.google.com/apikey);
    - klik **Deploy ke Cloudflare** untuk memasang relay milikmu sendiri, lalu tempel alamat `https://….workers.dev`-nya.
-3. **HP:** pasang `Dering-x.y.apk` dari [Releases](../../releases), buka, ketuk **Scan QR dari laptop**, arahkan ke
-   kode di layar laptop, lalu izinkan semua yang diminta.
-4. **Opsional, untuk HP yang suka mematikan aplikasi** (Infinix, Xiaomi, Oppo, Vivo): di Dering ketuk
+3. **HP:** pasang `Dering-x.y.apk` dari [Releases](../../releases), buka, ketuk **Scan QR dari laptop**, lalu arahkan ke
+   kode QR di laptop (klik dua kali `Sambungkan HP.bat` kalau halamannya belum terbuka; Dering ikut dinyalakan).
+   Izinkan semua yang diminta. Pengaturan lain ada di ikon gerigi.
+4. **Opsional, untuk HP yang suka mematikan aplikasi** (Infinix, Xiaomi, Oppo, Vivo): di Pengaturan (ikon gerigi) ketuk
    **Bangunkan HP yang tertidur** untuk memasang [ntfy](https://play.google.com/store/apps/details?id=io.heckel.ntfy).
    Setelah itu HP tetap berdering walaupun Dering sempat dimatikan sistem.
 
@@ -43,7 +44,7 @@ You need an Android phone, a laptop (Windows, macOS or Linux), a free Gemini key
 
    and paste its `https://….workers.dev` address.
 3. **Phone:** install the APK from [Releases](../../releases), tap **Scan QR dari laptop** and scan the code on the
-   laptop's screen. Allow the microphone, notifications, full-screen calls and "no battery optimisation".
+   laptop's screen (`Sambungkan HP.bat` opens it, starting Dering if needed). Allow the microphone, notifications, full-screen calls and "no battery optimisation".
 4. **Optional:** on phones that kill apps in the background, tap **Bangunkan HP yang tertidur** in the app to link
    [ntfy](https://ntfy.sh) (UnifiedPush). On every ring the laptop also sends an empty push through ntfy, which starts
    Dering again if it was killed. Nothing about the call is in that push.
