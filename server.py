@@ -10,7 +10,7 @@ DERING_WEBHOOK, DERING_CONTEXT_URL (GET, plain text given to Claude at call star
 DERING_PROMPT (extra instructions), DERING_MODEL (haiku),
 DERING_RELAY (relay URL: the phone reaches this laptop from anywhere, sealed end to end; see pair.py).
 """
-import base64, collections, concurrent.futures, html, json, os, re, secrets, shutil, socket, subprocess, threading, time, urllib.parse, urllib.request, uuid, webbrowser
+import base64, collections, concurrent.futures, html, json, os, re, secrets, shutil, socket, subprocess, tempfile, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -109,12 +109,16 @@ class Session:
 
     def __init__(self, call):
         prompt = call_prompt(call, f"Claude ({MODEL})")
+        # In a file: on Windows a command line stops at 32,767 characters, and the context grew past it (WinError 206).
+        fd, self.prompt_file = tempfile.mkstemp(prefix="dering-call-", suffix=".md")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(prompt)
         self.proc = subprocess.Popen(
             [shutil.which("claude") or "claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
              "--verbose", "--include-partial-messages", "--model", MODEL, "--strict-mcp-config",
              "--disable-slash-commands", "--setting-sources", "project", "--tools=",  # no user hooks or tools: a call only talks
              "--settings", '{"alwaysThinkingEnabled": false}',  # thinking first cost ~3 s a turn; a call needs quick answers
-             "--system-prompt", prompt],
+             "--system-prompt-file", self.prompt_file],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=HERE)
         self.lock = threading.Lock()
 
@@ -146,6 +150,10 @@ class Session:
             self.proc.wait(timeout=5)
         except Exception:
             self.proc.kill()
+        try:
+            os.remove(self.prompt_file)
+        except OSError:
+            pass
 
 
 def order_given(asked, said, order):
