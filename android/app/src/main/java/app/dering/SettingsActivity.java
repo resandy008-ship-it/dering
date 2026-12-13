@@ -82,10 +82,23 @@ public class SettingsActivity extends Activity {
         section(root, "SUPAYA SELALU BERDERING");
         always = new Row(root, "Selalu siaga, seperti WhatsApp", v -> open(new Intent(
                 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))));
-        wake = new Row(root, "Bangunkan HP yang tertidur", v -> {
-            if (Wake.available(this)) Wake.register(this);
-            else if (!open(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Wake.NTFY))))
-                open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + Wake.NTFY)));
+        wake = new Row(root, "Cadangan dering lewat ntfy", v -> {
+            if (!installed(Wake.NTFY)) {
+                if (!open(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + Wake.NTFY))))
+                    open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=" + Wake.NTFY)));
+                return;
+            }
+            new Thread(() -> {  // the laptop gives the secret topic; ntfy opens its subscribe dialog for it
+                try {
+                    org.json.JSONObject t = new org.json.JSONObject(Api.call(this, "/ntfy", null));
+                    Uri link = Uri.parse(t.getString("server").replaceFirst("^https?://", "ntfy://") + "/" + t.getString("topic") + "?display=Dering");
+                    Api.prefs(this).edit().putString("ntfy", t.getString("topic")).apply();
+                    runOnUiThread(() -> open(new Intent(Intent.ACTION_VIEW, link)));
+                } catch (Exception e) {
+                    runOnUiThread(() -> android.widget.Toast.makeText(this, "Laptop tidak terjangkau: " + e.getMessage(),
+                            android.widget.Toast.LENGTH_LONG).show());
+                }
+            }).start();
         });
         overlay = new Row(root, "Layar telepon muncul saat HP dipakai", v -> open(new Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
@@ -137,6 +150,15 @@ public class SettingsActivity extends Activity {
             startActivity(i);
             return true;
         } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
+
+    private boolean installed(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
             return false;
         }
     }
@@ -196,9 +218,10 @@ public class SettingsActivity extends Activity {
     private void tick() {
         boolean free = getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName());
         always.set(free ? "Penghemat baterai tidak akan mematikan Dering." : "Ketuk lalu pilih Izinkan.", free);
-        boolean woken = !Wake.endpoint(this).isEmpty();
-        wake.set(woken ? "Tersambung ke ntfy." : Wake.available(this) ? "Ketuk untuk menyambungkan ke ntfy."
-                : "Opsional, untuk HP yang suka mematikan aplikasi. Ketuk untuk memasang ntfy.", woken ? Boolean.TRUE : null);
+        boolean sub = !Api.prefs(this).getString("ntfy", "").isEmpty();
+        wake.set(!installed(Wake.NTFY) ? "Supaya tetap berdering walau Dering ditutup. Ketuk untuk memasang ntfy."
+                : sub ? "Berlangganan di ntfy. Di ntfy, atur bunyi prioritas \"Max\" ke nada dering dan izinkan menembus Jangan Ganggu."
+                : "Ketuk, lalu tekan Subscribe di ntfy.", installed(Wake.NTFY) && sub);
         boolean over = Settings.canDrawOverlays(this);
         overlay.set(over ? "Sudah diizinkan." : "Ketuk lalu izinkan \"Tampil di atas aplikasi lain\".", over);
         boolean quiet = Dnd.on(this);

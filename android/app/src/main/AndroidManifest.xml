@@ -18,6 +18,7 @@
 
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <package android:name="io.heckel.ntfy" />  <!-- the backup ring's app, to tell if it is installed -->
     </queries>
 
     <!-- cleartext: the MVP talks to a laptop on the same Wi-Fi over http -->
@@ -37,6 +38,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dering" android:host="setup" />
+                <data android:scheme="dering" android:host="answer" />
             </intent-filter>
         </activity>
 

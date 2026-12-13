@@ -110,6 +110,22 @@ _t.sleep(0.2)
 assert woken and woken[0]["id"] == c["id"], woken
 c["state"] = "ended"
 
+# the backup ring through ntfy: the topic is made when the app asks for it; a ring the app did not get goes there
+server.NTFY_FILE = pathlib.Path(tempfile.mkdtemp()) / ".ntfy-topic"
+st, info = api("/ntfy")
+assert st == 200 and info["topic"].startswith("dering-") and server.NTFY_FILE.exists(), info
+sent = []
+import io
+server.urllib.request.urlopen = (lambda real: lambda req, timeout=None: sent.append(req) or io.BytesIO()  # no real ntfy
+                                 if not isinstance(req, str) and "ntfy" in req.full_url else real(req, timeout=timeout))(server.urllib.request.urlopen)
+c = server.new_call("tes cadangan", by="agent")
+server.ntfy_ring(c, check=0, late=0)
+assert sent and sent[-1].get_header("Click") == f"dering://answer?id={c['id']}" and sent[-1].get_header("Priority") == "5", sent
+c["state"] = "ended"
+n = len(sent)
+server.ntfy_ring(c, check=0, late=0)
+assert len(sent) == n  # an answered or ended call sends nothing
+
 # with Gemini as the brain, an order the user did not clearly give is held back and the AI asks again
 server.BRAIN, real_check = "gemini", server.order_given
 server.order_given = lambda asked, said, order: False

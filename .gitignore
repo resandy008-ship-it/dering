@@ -18,3 +18,4 @@ release.jks
 .mcp-secret
 .firebase-key.json
 .push
+.ntfy-topic

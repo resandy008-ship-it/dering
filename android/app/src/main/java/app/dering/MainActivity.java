@@ -130,6 +130,12 @@ public class MainActivity extends Activity {
     private void handleSetupLink(Intent i) {
         Uri u = i.getData();
         if (u != null && "setup".equals(u.getHost())) pairFrom(u);
+        if (u != null && "answer".equals(u.getHost()) && u.getQueryParameter("id") != null && Api.configured(this)) {
+            i.setData(null);  // the backup ring's notification in ntfy: answer that call (once, not again on rotation)
+            RingService.start(this);
+            startActivity(new Intent(this, CallActivity.class).putExtra("id", u.getQueryParameter("id"))
+                    .putExtra("text", "").putExtra("answer", true));
+        }
         if (i.getBooleanExtra("scan", false)) {  // "Scan ulang QR" in Pengaturan
             i.removeExtra("scan");
             scan();

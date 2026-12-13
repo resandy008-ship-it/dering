@@ -418,7 +418,41 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
         trace(c, "relay", "Dering dikirim ke HP lewat relay Cloudflare, terenkripsi ujung ke ujung")
     if c["state"] == "ringing" and PUSH_FILE.exists():
         threading.Thread(target=wake_phone, args=(c,), daemon=True).start()
+    if c["state"] == "ringing" and NTFY_FILE.exists():
+        threading.Thread(target=ntfy_ring, args=(c,), daemon=True).start()
     return c
+
+
+NTFY = os.environ.get("DERING_NTFY", "https://ntfy.sh").rstrip("/")
+NTFY_FILE = HERE / ".ntfy-topic"  # made when the app subscribes; whoever knows it can only send notifications
+
+
+def ntfy_topic():
+    if not NTFY_FILE.exists():
+        NTFY_FILE.write_text("dering-" + secrets.token_hex(12))
+    return NTFY_FILE.read_text().strip()
+
+
+def ntfy_ring(call, check=2, late=18):
+    """The backup ring: a top-priority ntfy notification when the app is not there to ring (on some phones closing
+    an app force-stops it, and then nothing may wake it). Tapping it opens Dering's call screen. Nothing of the
+    report is in it: ntfy only sees that a call came."""
+    time.sleep(check)  # the relay answers at once when no phone is connected
+    if call["state"] != "ringing":
+        return
+    if LINK and LINK.phone_away < call["at"]:  # the app got the ring: back it up only if nobody answers for a while
+        time.sleep(late)
+        if call["state"] != "ringing":
+            return
+    answer = f"dering://answer?id={call['id']}"
+    try:
+        req = urllib.request.Request(f"{NTFY}/{ntfy_topic()}", "Ketuk untuk mengangkat.".encode(), {
+            "Title": "Dering: agent menelepon", "Priority": "5", "Tags": "telephone_receiver",
+            "Click": answer, "Actions": f"view, Angkat, {answer}, clear=true"})
+        urllib.request.urlopen(req, timeout=10).close()
+        trace(call, "relay", "Cadangan: notifikasi telepon dikirim lewat ntfy")
+    except Exception as e:
+        trace(call, "relay", f"Cadangan lewat ntfy gagal: {e}")
 
 
 PUSH_FILE = HERE / ".push"  # the phone's UnifiedPush address (e.g. ntfy), sent by the app over the sealed link
@@ -693,6 +727,8 @@ class H(BaseHTTPRequestHandler):
             while expire() and not any(c["state"] == "ringing" for c in CALLS.values()) and time.time() < end:
                 time.sleep(0.5)
             return self.send(200, [public(c) for c in CALLS.values() if c["state"] in ("ringing", "live")])
+        if path == "/ntfy":  # the backup ring's topic, for the app to subscribe to in ntfy
+            return self.send(200, {"server": NTFY, "topic": ntfy_topic()})
         if path == "/info":  # the link the phone app is set up with: through the relay, else direct
             if RELAY:
                 return self.send(200, {"phone_url": pair.setup_link(RELAY, PAIR)})
