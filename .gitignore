@@ -16,3 +16,4 @@ worker/.wrangler/
 release.jks
 .keystore-pass
 .mcp-secret
+.firebase-key.json
