@@ -81,4 +81,18 @@ assert server.speakable("Kirim DM ke @toko lewat WA, ya") == "Kirim di em ke tok
 assert server.speakable("swap kawan") == "swap kawan"  # whole words only
 assert server.speakable("Reel 2026-12-14 LULUS QC, UMKM") == "ril 14 Desember lulus kiu si, u em ka em"
 assert any(e["kind"] == "ring" for e in server.EVENTS)  # calls show on the /live page
+
+# the connector for AI apps (worker /mcp door)
+rpc = lambda m, **p: server.mcp(server.MCP_SECRET, json.dumps({"jsonrpc": "2.0", "id": 1, "method": m, "params": p}))
+assert server.mcp("wrong", "{}")[0] == 401
+assert json.loads(rpc("initialize", protocolVersion="2025-06-18")[1])["result"]["serverInfo"]["name"] == "dering"
+assert [t["name"] for t in json.loads(rpc("tools/list")[1])["result"]["tools"]] == ["call_owner", "get_call_result"]
+assert server.mcp(server.MCP_SECRET, '{"jsonrpc": "2.0", "method": "notifications/initialized"}') == (202, "")
+out = json.loads(rpc("tools/call", name="call_owner", arguments={"message": "Tes konektor"})[1])["result"]
+cid = out["content"][0]["text"].split("call_id: ")[1].split(".")[0]
+assert not out["isError"] and server.CALLS[cid]["source"] == "mcp"
+server.forward(server.CALLS[cid], "pesan ke asisten")  # goes back to the AI app, never to the webhook
+server.hang(server.CALLS[cid], "ended")
+res = json.loads(rpc("tools/call", name="get_call_result", arguments={"call_id": cid})[1])["result"]["content"][0]["text"]
+assert "Call ended" in res and "pesan ke asisten" in res, res
 print("ok")

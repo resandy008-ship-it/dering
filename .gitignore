@@ -15,3 +15,4 @@ worker/node_modules/
 worker/.wrangler/
 release.jks
 .keystore-pass
+.mcp-secret

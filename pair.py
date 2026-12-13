@@ -76,11 +76,12 @@ def ws_url(relay, room, side):
 class Laptop:
     """Keeps the laptop's socket to the relay open, serves the phone's requests, and pushes rings to it."""
 
-    def __init__(self, relay, pair, local, token, ringing=lambda: []):
+    def __init__(self, relay, pair, local, token, ringing=lambda: [], mcp=None):
         self.relay, self.room, self.key = relay.rstrip("/"), pair["room"], pair["key"]
         self.local, self.token, self.ringing = local, token, ringing  # ringing(): calls to push again after a reconnect
         self.sock, self.lock, self.seen = None, threading.Lock(), {}
         self.phone_away = 0.0  # when the relay last said no phone was connected to get a push
+        self.mcp = mcp  # mcp(secret, body) -> (status, body): the connector for AI apps (worker/)
 
     def send(self, box, obj):
         frame = json.dumps({"box": box, "m": seal(self.key, box, json.dumps(obj).encode())})
@@ -130,7 +131,11 @@ class Laptop:
 
     def _handle(self, text):
         try:
-            if json.loads(text).get("offline") == "phone":
+            f = json.loads(text)
+            if "mcp" in f and self.mcp:
+                threading.Thread(target=self._mcp, args=(f,), daemon=True).start()
+                return
+            if f.get("offline") == "phone":
                 self.phone_away = time.time()
                 print(time.strftime("%H:%M:%S"), "relay: HP tidak tersambung, dering tidak sampai", flush=True)
                 return
@@ -147,6 +152,16 @@ class Laptop:
             return  # old or replayed
         self.seen[req["rid"]] = now
         threading.Thread(target=self._run, args=(req,), daemon=True).start()
+
+    def _mcp(self, f):
+        try:
+            status, body = self.mcp(str(f.get("secret", "")), str(f.get("body", "")))
+        except Exception as e:
+            status, body = 500, json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32603, "message": str(e)}})
+        frame = json.dumps({"mcpReply": f["mcp"], "status": status, "body": body})
+        with self.lock:
+            if self.sock:
+                ws.send(self.sock, frame)
 
     def _run(self, req):
         try:

@@ -7,8 +7,15 @@
 //
 // Frames: phone->laptop {"reply": rid, "m": sealed}; laptop->phone {"box": rid | "ring", "m": sealed};
 // relay->phone {"box": rid, "offline": true} when no laptop is connected.
+//
+// Connector for AI apps (Claude, ChatGPT...): POST /mcp/<room>/<secret> carries one MCP JSON-RPC message. It goes to
+// the laptop as {"mcp": rid, "secret", "body"}; the laptop checks the secret and answers {"mcpReply": rid, "status",
+// "body"}. shortcut: a secret in the URL instead of OAuth 2.1, fine for the owner's own connector; OAuth before others
+// sign in. These messages are not sealed: Cloudflare sees what the AI app asks (not the call itself).
 
 const ROOM = /^\/r\/([A-Za-z0-9_-]{8,64})$/;
+const MCP = /^\/mcp\/([A-Za-z0-9_-]{8,64})\/([A-Za-z0-9_-]{16,128})$/;
+const MCP_WAIT = 55 * 1000;  // the laptop's tools wait up to 45 s for a call to finish
 const MAX_FRAME = 1000 * 1000,  // a 15 s recording of the user, sealed (Cloudflare allows 1 MiB)
       MAX_SOCKETS = 8;
 
@@ -30,6 +37,15 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === "/health") return Response.json({ ok: true });
     if (url.pathname === "/setup") return new Response(SETUP, { headers: { "content-type": "text/html; charset=utf-8" } });
+    const c = url.pathname.match(MCP);
+    if (c) {
+      if (req.method !== "POST") return new Response("POST only", { status: 405, headers: { allow: "POST" } });
+      const body = await req.text();
+      if (body.length > MAX_FRAME) return new Response("too large", { status: 413 });
+      return env.ROOMS.get(env.ROOMS.idFromName(c[1])).fetch("https://room/mcp", {
+        method: "POST", body: JSON.stringify({ secret: c[2], body }),
+      });
+    }
     const m = url.pathname.match(ROOM);
     if (!m) return new Response("not found", { status: 404 });
     if (req.headers.get("Upgrade") !== "websocket") return new Response("websocket only", { status: 426 });
@@ -46,6 +62,7 @@ export class Room {
   }
 
   async fetch(req) {
+    if (new URL(req.url).pathname === "/mcp") return this.mcp(await req.json());
     const as = new URL(req.url).searchParams.get("as");
     if (this.state.getWebSockets(as).length >= MAX_SOCKETS) return new Response("too many connections", { status: 429 });
     const [client, server] = Object.values(new WebSocketPair());
@@ -53,9 +70,36 @@ export class Room {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /** Hand one MCP message to the laptop and wait for its answer. */
+  async mcp({ secret, body }) {
+    const laptops = this.state.getWebSockets("laptop");
+    let id = null;
+    try { id = JSON.parse(body).id ?? null; } catch {}
+    const fail = (message) => Response.json({ jsonrpc: "2.0", id, error: { code: -32000, message } });
+    if (!laptops.length) return fail("Laptop Dering sedang offline.");
+    const rid = crypto.randomUUID();
+    this.pending ??= new Map();
+    const answer = new Promise((resolve) => {
+      this.pending.set(rid, resolve);
+      setTimeout(() => resolve(null), MCP_WAIT);
+    });
+    for (const l of laptops) try { l.send(JSON.stringify({ mcp: rid, secret, body })); } catch {}
+    const r = await answer;
+    this.pending.delete(rid);
+    if (!r) return fail("Laptop Dering tidak menjawab.");
+    return new Response(r.body || null, { status: r.status, headers: r.body ? { "content-type": "application/json" } : {} });
+  }
+
   async webSocketMessage(ws, msg) {
     if (typeof msg !== "string" || msg.length > MAX_FRAME) return;
     const from = this.state.getTags(ws)[0];
+    if (from === "laptop" && msg.startsWith('{"mcpReply"')) {
+      try {
+        const f = JSON.parse(msg);
+        this.pending?.get(f.mcpReply)?.(f);
+      } catch {}
+      return;
+    }
     const peers = this.state.getWebSockets(from === "laptop" ? "phone" : "laptop");
     if (!peers.length) {  // tell the sender nobody heard it: the phone's request fails fast, the laptop logs a lost ring
       try {

@@ -56,6 +56,10 @@ def token():
 
 
 TOKEN = token()
+MCP_SECRET_FILE = HERE / ".mcp-secret"  # in the connector's URL (worker/): whoever has the URL can ring the phone
+if not MCP_SECRET_FILE.exists():
+    MCP_SECRET_FILE.write_text(secrets.token_urlsafe(32))
+MCP_SECRET = MCP_SECRET_FILE.read_text().strip()
 RELAY = os.environ.get("DERING_RELAY", "").rstrip("/")  # the phone reaches this laptop from anywhere through it
 PAIR = pair.pairing(HERE / ".pair.json") if RELAY else None
 LINK = None  # pair.Laptop once connected to the relay
@@ -315,15 +319,16 @@ def forward(call, text):
     url = os.environ.get("DERING_WEBHOOK")
     call["log"].append(("forward", text))
     trace(call, "forward", ("Mode tes, TIDAK dikirim: " if call.get("test") else "Diteruskan ke kantor: ") + text)
-    if url and not call.get("test"):  # a test call shows what it would forward, and sends nothing
+    if url and not call.get("test") and call.get("source") != "mcp":  # test: sends nothing; mcp: goes back to the AI app
         try:
             post_json(url, {"call": call["id"], "ref": call["ref"], "text": text})
         except Exception as e:
             fail(call, f"webhook: {e}")
 
 
-def new_call(text="", ref=None, by="agent", test=False, why=""):
-    c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "state": "ringing" if by == "agent" else "live",
+def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
+    c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "source": source,
+         "state": "ringing" if by == "agent" else "live",
          "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
          "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}
     with LOCK:
@@ -336,6 +341,79 @@ def new_call(text="", ref=None, by="agent", test=False, why=""):
         LINK.push("ring", public(c))  # the phone rings now, without polling
         trace(c, "relay", "Dering dikirim ke HP lewat relay Cloudflare, terenkripsi ujung ke ujung")
     return c
+
+
+MCP_TOOLS = [
+    {"name": "call_owner",
+     "description": "Phone the owner's mobile (Dering app) when you need a decision only they can make, or something "
+                    "urgent they must hear. They answer by voice and talk it through with a voice assistant that has your "
+                    "message. Returns at once with a call id: then use get_call_result to hear their answer.",
+     "inputSchema": {"type": "object", "required": ["message"], "properties": {
+         "message": {"type": "string", "description": "What happened and the one decision you need, short, in the owner's "
+                                                       "language. It is spoken aloud: no links, IDs or markdown."}}}},
+    {"name": "get_call_result",
+     "description": "Wait (up to 45 s) for a call from call_owner to finish and return the owner's instructions and the "
+                    "conversation. Call it again while the call is still going.",
+     "inputSchema": {"type": "object", "required": ["call_id"], "properties": {"call_id": {"type": "string"}}}},
+]
+
+
+def mcp_tool(name, args):
+    """(text, is_error) for one tool call from an AI app."""
+    if name == "call_owner":
+        msg = str(args.get("message", "")).strip()
+        if not msg:
+            return "message is required", True
+        c = new_call("Pesan dari asisten AI Bos (lewat konektor): " + msg, ref="mcp", why="diminta asisten AI lewat konektor",
+                     source="mcp")
+        time.sleep(3)  # the relay answers at once when no phone is connected
+        if LINK and LINK.phone_away >= c["at"]:
+            hang(c, "missed")
+            return "The owner's phone is not connected to Dering right now (the app was closed by the phone). Try later.", True
+        return (f"The owner's phone is ringing. call_id: {c['id']}. Use get_call_result with this id to wait for the answer "
+                f"(it rings for up to {RING_SECONDS} s)."), False
+    if name == "get_call_result":
+        c = CALLS.get(str(args.get("call_id", "")))
+        if not c or c.get("source") != "mcp":
+            return "No such call.", True
+        end = time.time() + 45
+        while expire() and c["state"] in ("ringing", "live") and time.time() < end:
+            time.sleep(1)
+        talk = "\n".join(f"{'Owner' if w == 'user' else 'Voice assistant'}: {t}" for w, t in c["log"] if w in ("user", "claude"))
+        orders = [t for w, t in c["log"] if w == "forward"]
+        state = {"ringing": "still ringing", "live": "still talking", "ended": "ended",
+                 "missed": "not answered"}.get(c["state"], c["state"])
+        return (f"Call {state}.\n" + (f"Owner's instructions:\n- " + "\n- ".join(orders) + "\n" if orders else
+                                       "No instruction given yet.\n") + (f"\nConversation:\n{talk}" if talk else "")), False
+    return f"Unknown tool {name}", True
+
+
+def mcp(secret, body):
+    """One MCP JSON-RPC message from an AI app through the relay's /mcp door. Returns (http status, body)."""
+    if not secrets.compare_digest(secret, MCP_SECRET):
+        return 401, json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "bad connector link"}})
+    try:
+        req = json.loads(body)
+        method, rid, params = req.get("method"), req.get("id"), req.get("params") or {}
+    except (ValueError, AttributeError):
+        return 400, json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+    if rid is None:  # a notification: nothing to answer
+        return 202, ""
+    if method == "initialize":
+        result = {"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "dering", "version": "1.2"},
+                  "instructions": "Dering phones the owner for decisions only they can make. Use it sparingly."}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": MCP_TOOLS}
+    elif method == "tools/call":
+        text, err = mcp_tool(params.get("name"), params.get("arguments") or {})
+        trace(None, "mcp", f"Asisten AI memakai {params.get('name')}" + (": gagal, " + text if err else ""))
+        result = {"content": [{"type": "text", "text": text}], "isError": err}
+    else:
+        return 200, json.dumps({"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"unknown method {method}"}})
+    return 200, json.dumps({"jsonrpc": "2.0", "id": rid, "result": result})
 
 
 def ringing():
@@ -398,6 +476,13 @@ b{{color:#F2F5FA}} small{{color:#8C97AD;max-width:560px;text-align:center}}</sty
 <li>Buka aplikasinya, ketuk <b>Scan QR dari laptop</b>, lalu arahkan ke kode ini.</li>
 <li>Izinkan semua yang diminta (mikrofon, notifikasi, layar panggilan, baterai).</li></ol>
 <small>Kode ini berisi kunci pasangan HP-mu. Jangan difoto atau dibagikan ke orang lain.</small>
+<h2 style="margin-top:40px;font-weight:600">Konektor untuk Claude</h2>
+<ol><li>Di Claude buka <b>Pengaturan &gt; Konektor</b>, pilih <b>Tambah konektor kustom</b>.</li>
+<li>Nama: <b>Dering</b>. URL: alamat di bawah ini (ketuk untuk menyalin).</li>
+<li>Minta Claude, misalnya: <i>"telepon aku lewat Dering, tanya mau makan siang apa"</i>.</li></ol>
+<code onclick="navigator.clipboard.writeText(this.textContent);this.style.borderColor='#2fbf71'"
+ style="max-width:560px;word-break:break-all;background:#141D33;border:1px solid #2a3654;padding:12px 16px;border-radius:12px;cursor:pointer">{RELAY}/mcp/{PAIR['room']}/{MCP_SECRET}</code>
+<small style="margin-top:12px">Siapa pun yang punya alamat ini bisa membuat HP-mu berdering. Jangan dibagikan.</small>
 </body></html>"""
 
 
@@ -525,7 +610,7 @@ if __name__ == "__main__":
     print(f"Dering on http://127.0.0.1:{PORT}/?t={TOKEN}", flush=True)
     srv = ThreadingHTTPServer((HOST, PORT), H)
     if RELAY:
-        LINK = pair.Laptop(RELAY, PAIR, f"http://127.0.0.1:{srv.server_port}", TOKEN, ringing)
+        LINK = pair.Laptop(RELAY, PAIR, f"http://127.0.0.1:{srv.server_port}", TOKEN, ringing, mcp)
         threading.Thread(target=LINK.run_forever, daemon=True).start()
         print(f"through relay {RELAY}", flush=True)
     srv.serve_forever()
