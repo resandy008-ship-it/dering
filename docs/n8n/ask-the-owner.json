@@ -1,0 +1,264 @@
+{
+  "name": "Dering: phone the owner and wait for the answer",
+  "nodes": [
+    {
+      "id": "start",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "question",
+      "name": "Question",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "q",
+              "name": "question",
+              "type": "string",
+              "value": "The nightly import found 312 duplicate customers. Merge them, or skip tonight and leave them for you?"
+            },
+            {
+              "id": "r",
+              "name": "ref",
+              "type": "string",
+              "value": "nightly-import"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Replace with what your flow needs to ask. Keep it short: an AI reads it to you on the call."
+    },
+    {
+      "id": "ring-the-owner",
+      "name": "Ring the owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8790/call",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.question, ref: $json.ref }) }}",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "dering-token",
+          "name": "Dering token"
+        }
+      },
+      "notes": "Dering's server on this computer. The gate may hold the call (state 'missed', reason in 'held')."
+    },
+    {
+      "id": "wait",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "get-the-call",
+      "name": "Get the call",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "url": "=http://127.0.0.1:8790/call/{{ $('Ring the owner').first().json.id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "dering-token",
+          "name": "Dering token"
+        }
+      }
+    },
+    {
+      "id": "still-ringing-or-talking",
+      "name": "Still ringing or talking?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ ['ringing', 'live'].includes($json.state) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "the-owner's-answer",
+      "name": "The owner's answer",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a",
+              "name": "answered",
+              "type": "boolean",
+              "value": "={{ $json.state === 'ended' }}"
+            },
+            {
+              "id": "i",
+              "name": "instructions",
+              "type": "string",
+              "value": "={{ ($json.log || []).filter(l => l[0] === 'forward').map(l => l[1]).join('\\n') }}"
+            },
+            {
+              "id": "h",
+              "name": "not_rung_because",
+              "type": "string",
+              "value": "={{ $json.held || '' }}"
+            },
+            {
+              "id": "d",
+              "name": "call_id",
+              "type": "string",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "instructions = what the owner told the AI to pass on. Empty if the call was missed or held."
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Question": {
+      "main": [
+        [
+          {
+            "node": "Ring the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ring the owner": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Get the call",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get the call": {
+      "main": [
+        [
+          {
+            "node": "Still ringing or talking?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still ringing or talking?": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "The owner's answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

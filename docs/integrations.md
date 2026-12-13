@@ -48,6 +48,11 @@ and `state` is `missed` with the reason in `held`. `/live` shows every decision.
 header `X-Token`, JSON body `{"text": "...", "ref": "..."}`. For the answer, point `DERING_WEBHOOK` at a Webhook
 node.
 
+A ready workflow for n8n: [docs/n8n/ask-the-owner.json](n8n/ask-the-owner.json). Import it (Workflows → Import from
+file), create a Header Auth credential named `Dering token` (name `X-Token`, value: the token in Dering's `.token`
+file), and replace the question. It rings you, checks the call every 20 seconds until it ends, and gives the next node
+`instructions` (what you told the AI to pass on), `answered`, and `not_rung_because` when the gate held the call.
+
 ## Get your instructions back
 
 The AI on the call cannot do anything itself. When you tell it to do something, it confirms in one sentence and the
