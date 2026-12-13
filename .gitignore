@@ -19,3 +19,6 @@ release.jks
 .firebase-key.json
 .push
 .ntfy-topic
+.fcm-key.json
+.fcm
+android/app/google-services.json

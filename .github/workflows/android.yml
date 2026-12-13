@@ -25,6 +25,9 @@ jobs:
       - name: Fixed signing key
         env: { KS: "${{ secrets.KEYSTORE_B64 }}" }
         run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks" && echo "DERING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"; fi
+      - name: Firebase config (the ring that wakes a frozen app)
+        env: { GS: "${{ secrets.GOOGLE_SERVICES_JSON }}" }
+        run: if [ -n "$GS" ]; then echo "$GS" > android/app/google-services.json; fi
       - run: gradle -p android assembleDebug --no-daemon
         env: { DERING_KEYSTORE_PASS: "${{ secrets.KEYSTORE_PASS }}" }
       - uses: actions/upload-artifact@v4

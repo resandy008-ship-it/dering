@@ -416,11 +416,30 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
     if LINK and c["state"] == "ringing":
         LINK.push("ring", public(c))  # the phone rings now, without polling
         trace(c, "relay", "Dering dikirim ke HP lewat relay Cloudflare, terenkripsi ujung ke ujung")
+    if c["state"] == "ringing" and FCM_FILE.exists():
+        threading.Thread(target=ring_bell, args=(c,), daemon=True).start()
     if c["state"] == "ringing" and PUSH_FILE.exists():
         threading.Thread(target=wake_phone, args=(c,), daemon=True).start()
     if c["state"] == "ringing" and NTFY_FILE.exists():
         threading.Thread(target=ntfy_ring, args=(c,), daemon=True).start()
     return c
+
+
+FCM_FILE = HERE / ".fcm"  # the phone's Firebase token, sent by the app
+
+
+def ring_bell(call):
+    """The ring that gets through on every phone, as messaging apps' do: the bell on the relay sends a high-priority
+    Firebase message, which phone makers let wake an app their battery saver froze. Only the call's id is in it;
+    the call itself still comes through the relay, sealed."""
+    url = os.environ.get("DERING_BELL") or RELAY.replace("wss://", "https://").replace("ws://", "http://") + "/bell"
+    try:
+        req = urllib.request.Request(url, json.dumps({"token": FCM_FILE.read_text().strip(), "id": call["id"]}).encode(),
+                                     {"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=10).close()
+        trace(call, "relay", "Dering dikirim lewat Firebase")
+    except Exception as e:
+        trace(call, "relay", f"Dering lewat Firebase gagal: {e}")
 
 
 NTFY = os.environ.get("DERING_NTFY", "https://ntfy.sh").rstrip("/")
@@ -767,6 +786,12 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/phone-log":  # the app's connection log, sent on every reconnect: why rings got lost
             for line in str(body.get("log", ""))[:10000].splitlines():
                 print("HP:", line, flush=True)
+            return self.send(200, {"ok": True})
+        if self.path == "/fcm-token":  # the phone's Firebase token (Fcm.java), for the bell
+            token = str(body.get("token", ""))
+            if not re.fullmatch(r"[\w:.-]{20,4096}", token):
+                return self.send(400, {"error": "bad token"})
+            FCM_FILE.write_text(token)
             return self.send(200, {"ok": True})
         if self.path == "/push":  # the phone's wake-up address (Wake.java); an https URL only
             url = str(body.get("url", ""))

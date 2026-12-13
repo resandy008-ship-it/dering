@@ -110,6 +110,22 @@ _t.sleep(0.2)
 assert woken and woken[0]["id"] == c["id"], woken
 c["state"] = "ended"
 
+# the Firebase ring: the phone's token is stored, and every ring asks the bell to send it
+st, _ = api("/fcm-token", {"token": "bad token"})
+assert st == 400
+server.FCM_FILE = pathlib.Path(tempfile.mkdtemp()) / ".fcm"
+st, _ = api("/fcm-token", {"token": "fAkE-token:" + "x" * 40})
+assert st == 200 and server.FCM_FILE.read_text().startswith("fAkE"), st
+rung = []
+real_open = server.urllib.request.urlopen
+server.urllib.request.urlopen = lambda req, timeout=None: rung.append(req) or __import__("io").BytesIO() \
+    if not isinstance(req, str) and req.full_url.endswith("/bell") else real_open(req, timeout=timeout)
+os.environ["DERING_BELL"] = "https://bell.test/bell"
+server.ring_bell({"id": "abc123", "log": []})
+assert json.loads(rung[-1].data) == {"token": "fAkE-token:" + "x" * 40, "id": "abc123"}, rung
+server.urllib.request.urlopen = real_open
+del os.environ["DERING_BELL"]
+
 # a second hangup keeps an ended call ended
 c = server.new_call("tes tutup dua kali", by="agent")
 c["state"] = "live"

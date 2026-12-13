@@ -72,6 +72,13 @@ public class RingService extends Service {
                 .build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID_SERVICE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(ID_SERVICE, n);
+        if (intent != null && "ring".equals(intent.getAction()) && intent.getStringExtra("id") != null) {
+            try {  // woken by Firebase: ring at once; the relay brings the report, and the same call is not rung twice
+                ringOnce(new JSONObject().put("id", intent.getStringExtra("id")).put("state", "ringing")
+                        .put("text", "Agent menelepon. Angkat untuk mendengar laporannya."));
+            } catch (Exception ignored) {
+            }
+        }
         if (!alive) RelayLink.note(this, "layanan siaga mulai" + (intent == null ? " (dinyalakan ulang sistem)" : ""));
         alive = true;
         watchdog(this);
@@ -89,6 +96,7 @@ public class RingService extends Service {
                     JSONArray calls = new JSONArray(Api.call(this, "/calls", null));
                     for (int i = 0; i < calls.length(); i++) ringOnce(calls.getJSONObject(i));
                     Wake.send(this);
+                    Fcm.register(this);
                     String log = RelayLink.takeHistory(this);
                     if (!log.isEmpty()) Api.call(this, "/phone-log", new JSONObject().put("log", log).toString());
                 } catch (Exception e) {

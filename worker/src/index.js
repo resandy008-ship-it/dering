@@ -32,10 +32,62 @@ document.getElementById("go").href = /Android/.test(navigator.userAgent)
   ? "intent://setup?" + q + "#Intent;scheme=dering;package=app.dering;end"
   : "dering://setup?" + q;</script></body></html>`;
 
+// The bell: a laptop asks it to ring its phone through Firebase, which wakes an app the phone's battery saver froze.
+// Only the relay that holds the app's Firebase key (secret FCM_SERVICE_ACCOUNT) can ring; others answer 501.
+// shortcut: anyone who knows a phone's Firebase token can ring it empty; add a per-token rate limit if that is abused.
+let google = null;  // { token, until }: the access token, reused for its hour
+
+function b64url(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function googleToken(sa) {
+  if (google && google.until > Date.now() + 60000) return google.token;
+  const now = Math.floor(Date.now() / 1000);
+  const part = (o) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = part({ alg: "RS256", typ: "JWT" }) + "." + part({
+    iss: sa.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600,
+  });
+  const der = Uint8Array.from(atob(sa.private_key.replace(/-----[^-]+-----|\s/g, "")), (ch) => ch.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned)));
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: unsigned + "." + b64url(sig) }),
+  });
+  const j = await r.json();
+  if (!j.access_token) throw new Error("google sign-in failed: " + (j.error_description || j.error || r.status));
+  google = { token: j.access_token, until: Date.now() + j.expires_in * 1000 };
+  return google.token;
+}
+
+async function bell(req, env) {
+  if (req.method !== "POST") return new Response("POST only", { status: 405, headers: { allow: "POST" } });
+  if (!env.FCM_SERVICE_ACCOUNT) return new Response("this relay has no Firebase key", { status: 501 });
+  const body = await req.text();
+  if (body.length > 4096) return new Response("too large", { status: 413 });
+  let b;
+  try { b = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
+  if (typeof b.token !== "string" || !/^[\w:.-]{20,4096}$/.test(b.token) || !/^[\w-]{1,64}$/.test(String(b.id)))
+    return new Response("token and id required", { status: 400 });
+  const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+  const r = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+    method: "POST",
+    headers: { authorization: "Bearer " + (await googleToken(sa)), "content-type": "application/json" },
+    body: JSON.stringify({ message: { token: b.token, data: { type: "ring", id: b.id }, android: { priority: "HIGH", ttl: "60s" } } }),
+  });
+  if (r.ok) return new Response("ok");
+  return new Response(await r.text(), { status: r.status === 404 ? 410 : 502 });  // 410: the app was removed or reinstalled
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/health") return Response.json({ ok: true });
+    if (url.pathname === "/bell") return bell(req, env);
     if (url.pathname === "/setup") return new Response(SETUP, { headers: { "content-type": "text/html; charset=utf-8" } });
     const c = url.pathname.match(MCP);
     if (c) {

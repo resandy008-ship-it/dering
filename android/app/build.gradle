@@ -1,6 +1,8 @@
 plugins {
     id "com.android.application"
 }
+// Firebase (the ring that wakes a frozen app) needs the project's google-services.json; a fork builds without it.
+if (file("google-services.json").exists()) apply plugin: "com.google.gms.google-services"
 
 // A fixed signing key (CI secret) lets a new APK install over the old one, keeping the pairing.
 // Without it (a fork, a local build) the usual throwaway debug key is used.
@@ -13,8 +15,8 @@ android {
         applicationId "app.dering"
         minSdk 27
         targetSdk 35
-        versionCode 17
-        versionName "1.4"
+        versionCode 18
+        versionName "1.5"
     }
     if (keystore) {
         signingConfigs {
@@ -36,5 +38,7 @@ android {
 dependencies {
     implementation "com.squareup.okhttp3:okhttp:4.12.0"  // WebSocket to the relay
     implementation "com.google.zxing:core:3.5.3"         // reads the pairing QR, on the phone
-    implementation "org.unifiedpush.android:connector:3.3.6"  // optional wake-up through ntfy (Wake.java)
+    implementation "org.unifiedpush.android:connector:3.3.6"
+    implementation platform("com.google.firebase:firebase-bom:33.7.0")
+    implementation "com.google.firebase:firebase-messaging"  // the high-priority ring (Fcm.java)  // optional wake-up through ntfy (Wake.java)
 }
