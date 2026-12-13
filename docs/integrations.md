@@ -141,6 +141,7 @@ The setup page writes the first two for you.
 | `DERING_PAUSE_SECONDS` | After a declined or unanswered call, new calls stay quiet this long (default `300`, 5 minutes), then 10, 20, 40 minutes for each unanswered call in a row, then 5 again; answering resets it. |
 | `DERING_GATE` | `off` rings for every call, without the urgency check and limits. Default `on`. |
 | `DERING_QUIET_HOURS` | Night, when only security, money and crises ring. Default `22-7`. |
+| `DERING_RULES` | Your own rules for the gate in plain words; they win over the built-in test. Example: `A client asking for a price always rings. Nothing about Instagram rings.` |
 | `DERING_GAP_SECONDS`, `DERING_CALLS_PER_DAY` | At most one call per this many seconds (default `1800`) and this many a day (default `6`). |
 | `DERING_BELL` | Address of the Firebase bell. Default: `/bell` on your relay. See [how it works](how-it-works.md#the-bell). |
 | `DERING_NTFY` | ntfy server for the backup ring. Default `https://ntfy.sh`. |

@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.9
 
 - One urgency gate for every AI call: it rings only when waiting would cost something (a person waiting right now,
   a deadline, money, security, a public problem), at most once per 30 minutes and 6 times a day, and at night only
   for security, money and crises. What did not ring is told on the next call. Designed with Fable.
+- `DERING_RULES`: your own rules for the gate, in plain words. The setup guide for Claude asks you about the limits.
 
 ## 1.8
 

@@ -81,11 +81,24 @@ Ask the user which they want:
 - **Their own scripts or n8n:** point them to `docs/integrations.md` (`POST /call`, and `DERING_WEBHOOK` for the
   answers).
 
-## 8. Start with the computer
+## 8. Ask when they want to be called
+
+Dering rings only when waiting would cost something, with limits. Tell the user the defaults in one short message and
+ask whether any should change; if they are fine, write nothing:
+
+- at most one call per 30 minutes (`DERING_GAP_SECONDS=1800`) and 6 a day (`DERING_CALLS_PER_DAY=6`);
+- quiet hours 22:00-07:00, when only security, money and crises ring (`DERING_QUIET_HOURS=22-7`, their own sleep hours);
+- anything that must always ring, or never ring, in their own words (`DERING_RULES=...`, one line, for example "A
+  client asking for a price always rings. Nothing about social media rings.").
+
+Write the changed lines into `.env` in the Dering folder (keep the lines already there) and restart Dering. Later,
+when the user says the phone rings too often or not enough, change the same lines.
+
+## 9. Start with the computer
 
 So calls keep working after a restart: on Windows put a shortcut to `start.bat` in the Startup folder
 (`shell:startup`); on macOS or Linux suggest a login item or a systemd user service that runs `start.sh`.
 
-## 9. Tell the user
+## 10. Tell the user
 
 What runs where, that the laptop must stay on, how to test again (`/pair`), and where help is (`docs/masalah.md`).

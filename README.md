@@ -17,7 +17,7 @@ yang menelepon.
 - **Bisa disambungkan ke apa saja.** Satu panggilan HTTP untuk menelepon dirimu, konektor (MCP) untuk Claude dan
   aplikasi AI lain, dan hook untuk Claude Code.
 
-Versi 1.8 · Android 8.1 ke atas · Lisensi Apache-2.0
+Versi 1.9 · Android 8.1 ke atas · Lisensi Apache-2.0
 
 ## Untuk apa
 
@@ -62,7 +62,7 @@ memasangnya sendiri. Biarkan jendelanya terbuka.
 - Klik **Deploy ke Cloudflare** dan ikuti langkahnya sampai selesai. Salin alamat `https://….workers.dev` yang
   muncul, lalu tempel di kolom relay.
 
-**3. Di HP.** Unduh `Dering-1.8.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
+**3. Di HP.** Unduh `Dering-1.9.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
 "sumber tidak dikenal": izinkan untuk sekali ini). Buka Dering, ketuk **Scan QR dari laptop**, arahkan ke kode QR di
 layar laptop. Kode QR belum tampil? Klik dua kali `Sambungkan HP.bat`, atau buka `http://127.0.0.1:8790/pair`.
 Izinkan semua yang diminta: mikrofon, notifikasi, layar panggilan, baterai.
@@ -99,6 +99,24 @@ Perintah yang kamu ucapkan dikirim ke alamat `DERING_WEBHOOK` sebagai
 
 Selengkapnya di [docs/integrations.md](docs/integrations.md): n8n, konektor untuk Claude, hook Claude Code, dan
 semua pengaturan.
+
+## Kapan HP berdering
+
+Dering bukan kotak notifikasi. Tiap telepon dari AI dinilai dulu, dan HP hanya berdering kalau menunggu beberapa jam
+benar-benar merugikan: ada orang yang menunggu jawabanmu sekarang, ada tenggat, uang atau akun dirugikan, atau ada
+masalah yang terlihat publik. Login, draf yang perlu disetujui, dan laporan tidak membuat HP berdering. Bawaannya:
+
+| | Bawaan | Pengaturan di `.env` |
+|---|---|---|
+| Jarak antartelepon | 30 menit | `DERING_GAP_SECONDS=1800` |
+| Telepon per hari | 6 | `DERING_CALLS_PER_DAY=6` |
+| Jam tenang (hanya keamanan, uang, krisis) | 22.00-07.00 | `DERING_QUIET_HOURS=22-7` |
+| Aturanmu sendiri, dalam kalimat biasa | kosong | `DERING_RULES=Klien yang menanyakan harga selalu ditelepon.` |
+| Matikan penyaring | nyala | `DERING_GATE=off` |
+
+Yang tidak jadi berdering dibacakan di awal telepon berikutnya, dan semua keputusan terlihat di
+`http://127.0.0.1:8790/live`. Cara paling mudah mengubahnya: minta Claude, misalnya *"atur Dering supaya tidak
+menelepon sebelum jam 8 pagi"*. Setelah `.env` diubah, nyalakan ulang Dering.
 
 ## Siapa yang bicara di telepon
 
@@ -167,17 +185,23 @@ to Cloudflare, typing the Gemini key, installing the app on the phone).
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/resandy008-ship-it/dering/tree/main/worker)
 
-3. **Phone:** install `Dering-1.8.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
+3. **Phone:** install `Dering-1.9.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
    the code on the laptop (`Sambungkan HP.bat`, or `http://127.0.0.1:8790/pair`). Allow the microphone,
    notifications, full-screen calls and "no battery optimisation".
 4. **Done.** The phone now rings full screen when an agent calls, also with the screen off and Dering closed.
-5. **Try it:** tap **Telepon agent** in the app to talk to the AI, then run
+5. **Try it:** tap **Telepon agent** in the app to talk to the AI, then
    press **Telepon tes ke HP** on `http://127.0.0.1:8790/pair` to make the phone ring.
 
 > **About the wake-up.** Many phones freeze background apps; a Firebase message, the way messaging apps ring, still
 > gets through. The released APK carries the address of a small "bell" run by the maintainer that sends it. The bell
 > sees only your phone's Firebase token and a random call id, never the call. To be fully independent, build the APK
 > with [your own Firebase project](docs/how-it-works.md#your-own-firebase).
+
+**When the phone rings.** Every AI call is judged first: it rings only when waiting a few hours would cost
+something (someone waiting for you right now, a deadline, money or an account at risk, a public problem). Defaults:
+at most one call per 30 minutes and 6 a day, and 22:00-07:00 only security, money and crises. Change them in `.env`
+(`DERING_GAP_SECONDS`, `DERING_CALLS_PER_DAY`, `DERING_QUIET_HOURS`, `DERING_RULES` for your own rules in plain words,
+`DERING_GATE=off`), or just ask Claude to.
 
 More: [connect it to your systems](docs/integrations.md) (HTTP, webhook, n8n, the connector, Claude Code hooks, all
 settings) and [how it works, privacy and limits](docs/how-it-works.md).

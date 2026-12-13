@@ -169,9 +169,14 @@ verdict = {}
 server.gemini_json = lambda q: verdict
 real_night = server.night
 server.night = lambda t: False
+seen = []
+server.gemini_json = lambda q: seen.append(q) or verdict
+os.environ["DERING_RULES"] = "Klien yang menanyakan harga selalu ditelepon."
 verdict.update(ring=False, loss="Login bisa nanti.")
 g1 = server.new_call("Sesi menunggu login Google", by="agent")
 assert g1["state"] == "missed" and "Login bisa nanti" in g1["held"] and server.HELD, g1["held"]
+assert "own rules" in seen[-1] and "selalu ditelepon" in seen[-1]
+del os.environ["DERING_RULES"]
 verdict.update(ring=True, kind="person_waiting")
 g2 = server.new_call("Klien di chat minta harga sekarang", by="agent")
 assert g2["state"] == "ringing" and "login Google" in g2["text"] and not server.HELD

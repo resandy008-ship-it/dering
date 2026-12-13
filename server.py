@@ -500,7 +500,7 @@ Ring only if ALL three hold:
 3. You can state the loss and its time in one sentence ("X is lost by HH:MM if he does not act").
 NOT worth a call: a login or setup step, approving a draft or a reply (his deputy approves drafts), a lead who wrote
 and can get an answer in a few hours, a question offering options or a next step, a report, finished work, an idle
-AI session. When unsure: no.
+AI session. When unsure: no.{rules}
 Now: {now}.
 Message:
 \"\"\"{text}\"\"\"
@@ -516,7 +516,9 @@ def night(t):
 
 def gate(text, now):
     """None when this call may ring, else why it does not."""
-    v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:]))
+    rules = os.environ.get("DERING_RULES", "").strip()  # the owner's own words, e.g. "a client asking a price always rings"
+    v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:],
+                                 rules=f"\nThe owner's own rules, which win over the above:\n{rules}" if rules else ""))
     if v and v.get("ring") is not True:  # no answer from Gemini: let it through, the cap still holds
         return "bisa menunggu: " + str(v.get("loss") or "tidak ada yang hilang kalau menunggu")
     if v.get("kind") in ("security", "money", "crisis"):
