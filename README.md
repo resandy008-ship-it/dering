@@ -10,6 +10,8 @@ would actually cost something.
 [Bahasa Indonesia](README.id.md) · [Set up](#set-up) · [Connect it](docs/integrations.md) ·
 [How it works and privacy](docs/how-it-works.md) · [Not ringing?](docs/masalah.md)
 
+[![Dering MCP server on Glama](https://glama.ai/mcp/servers/resandy008-ship-it/dering/badges/score.svg)](https://glama.ai/mcp/servers/resandy008-ship-it/dering)
+
 [![Demo: an agent waits, the phone rings, the owner answers by voice, the agent goes on](docs/demo.gif)](docs/demo.mp4)
 
 [▶ Watch it with sound (43 s)](docs/demo.mp4) · an illustration of a real call
