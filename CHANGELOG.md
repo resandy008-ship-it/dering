@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- One urgency gate for every AI call: it rings only when waiting would cost something (a person waiting right now,
+  a deadline, money, security, a public problem), at most once per 30 minutes and 6 times a day, and at night only
+  for security, money and crises. What did not ring is told on the next call. Designed with Fable.
+
 ## 1.8
 
 - `docs/claude-setup.md`: give the repo to Claude and it sets Dering up for you.

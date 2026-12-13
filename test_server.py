@@ -28,6 +28,7 @@ server.BELL_FILE = _sandbox / ".bell"
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
 server.PAUSE = 0  # no pause after the many declined test calls; tested on its own
+server.GATE = False  # the urgency gate is tested on its own
 
 server.brain = lambda call, said, on_sentence=None: "Siap, saya teruskan.\nFORWARD: kirim semua draf" if "kirim" in said else "Ada 2 draf menunggu."
 server.warm = lambda c: c["ready"].set()  # no real Claude in tests
@@ -143,10 +144,10 @@ tr.write_text(_j.dumps({"type": "custom-title", "customTitle": "Cari klien"}) + 
     {"type": "assistant", "message": {"content": [{"type": "text", "text": "Klien Dressmate minta harga, perlu jawabanmu."}]}}) + "\n")
 server.WAIT_SECONDS, server.ANSWERS = 0, d / "answers"
 real_gj, real_nc = server.gemini_json, server.new_call
-server.gemini_json = lambda q: {"urgent": "Dressmate" in q, "say": "Klien menunggu harga."}
 calls = []
 def fake_call(text, ref=None, why="", source="", **k):
-    c = {"id": "w1", "state": "ended", "log": [("user", "Bilang besok saya kabari"), ("claude", "Baik")], "text": text, "source": source}
+    c = {"id": "w1", "state": "missed" if "sess2" in ref else "ended", "text": text, "source": source,
+         "log": [("user", "Bilang besok saya kabari"), ("claude", "Baik")]}
     calls.append(c)
     return c
 server.new_call = fake_call
@@ -155,12 +156,41 @@ assert calls and calls[0]["source"] == "mcp" and "Cari klien" in calls[0]["text"
 assert "besok saya kabari" in (d / "answers" / "sess1.md").read_text(encoding="utf-8")
 server.waiting("sess1", str(tr))
 assert len(calls) == 1  # not twice within 15 minutes
-server.gemini_json = lambda q: {"urgent": False}
 server.waiting("sess2", str(tr))
-assert len(calls) == 1  # not urgent: no ring
+assert len(calls) == 2 and not (d / "answers" / "sess2.md").exists()  # the gate held it: nothing goes back
 st, _ = api("/waiting", {"session": ""})
 assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
 server.gemini_json, server.new_call = real_gj, real_nc
+
+# the gate: only what costs something by waiting rings; 30 minutes between calls; quiet nights; held ones come along
+server.answered()
+server.GATE = True
+verdict = {}
+server.gemini_json = lambda q: verdict
+real_night = server.night
+server.night = lambda t: False
+verdict.update(ring=False, loss="Login bisa nanti.")
+g1 = server.new_call("Sesi menunggu login Google", by="agent")
+assert g1["state"] == "missed" and "Login bisa nanti" in g1["held"] and server.HELD, g1["held"]
+verdict.update(ring=True, kind="person_waiting")
+g2 = server.new_call("Klien di chat minta harga sekarang", by="agent")
+assert g2["state"] == "ringing" and "login Google" in g2["text"] and not server.HELD
+g3 = server.new_call("Lead lain menunggu", by="agent")
+assert g3["state"] == "missed" and "30 menit" in g3["held"]
+verdict.update(kind="security")
+assert server.new_call("Ada yang login ke akun Instagram dari Rusia", by="agent")["state"] == "ringing"  # past the cap
+server.night = lambda t: True
+verdict.update(kind="deadline")
+assert "jam tenang" in server.new_call("Tenggat jam 9 pagi", by="agent")["held"]
+verdict.clear()
+server.RANG_AT.clear()
+server.night = real_night
+assert server.night(_t.mktime((2026, 12, 13, 23, 0, 0, 0, 0, -1))) and not server.night(_t.mktime((2026, 12, 13, 12, 0, 0, 0, 0, -1)))
+server.GATE, server.gemini_json = False, real_gj
+for k in list(server.CALLS):
+    if server.CALLS[k]["state"] == "ringing":
+        server.CALLS[k]["state"] = "ended"
+server.HELD.clear()
 
 # declined or unanswered: the next calls wait 5 minutes, then 10; answering lets them ring again
 server.PAUSE = 300

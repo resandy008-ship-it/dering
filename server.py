@@ -225,19 +225,9 @@ def waiting(session, transcript):
     title, last, moved = session_tail(t, since)
     if moved or not last.strip():
         return  # the user answered, or the session went on by itself
-    v = gemini_json(
-        f'An AI assistant (a Claude Code session named "{title}") stopped with this message and nobody has answered for '
-        f'{WAIT_SECONDS // 60} minutes:\n"""{last[-3000:]}"""\nShould we phone its owner now? Only if it cannot go on '
-        'without a human (a login, an approval, a question that blocks the work, an error it cannot fix) or found something '
-        'the owner must act on soon (a client or lead waiting for an answer). NOT urgent: a report, a summary, "nothing new", '
-        'work that is done, or a question that only offers a next step or a choice ("want me to ...?", "which option?") '
-        'while nothing is blocked or waiting outside. When unsure, it is not urgent. Answer JSON {"urgent": true|false, "say": "one short sentence in '
-        'Indonesian telling the owner what it needs"}.')
-    if v.get("urgent") is not True:
-        return
     RUNG[session] = time.time()
-    c = new_call(f'Sesi Claude Code "{title}" menunggu kamu: {v.get("say", "")}\n\nPesan terakhirnya:\n{last[-1500:]}',
-                 ref="sesi:" + session, why=str(v.get("say", "")), source="mcp")
+    c = new_call(f'Sesi Claude Code "{title}" berhenti dan menunggu kamu {WAIT_SECONDS // 60} menit. Pesan terakhirnya:\n'
+                 + last[-1500:], ref="sesi:" + session, source="mcp")  # the gate in new_call decides whether it rings
     while c["state"] in ("ringing", "live"):
         time.sleep(2)
     said = [f"{'Bos' if w == 'user' else 'Perintah'}: {x}" for w, x in c["log"] if w in ("user", "forward")]
@@ -492,10 +482,70 @@ def forward(call, text):
             fail(call, f"webhook: {e}")
 
 
+# The one gate every agent call passes (sessions, the office, the connector, scripts): ring only when waiting would cost
+# something. Designed with Fable after the owner felt logins and draft approvals ringing as spam.
+GATE = os.environ.get("DERING_GATE", "on") != "off"
+QUIET_HOURS = os.environ.get("DERING_QUIET_HOURS", "22-7")  # at night only security, money and crisis ring
+GAP = int(os.environ.get("DERING_GAP_SECONDS", 1800))  # at most one call per 30 minutes ...
+PER_DAY = int(os.environ.get("DERING_CALLS_PER_DAY", 6))  # ... and 6 a day; security, money and crisis go past both
+RANG_AT = []  # shortcut: in memory, a restart resets the cap; keep it in a file if restarts become frequent
+HELD = []  # what did not ring: told on the next call that does
+JUDGE = """You decide whether to phone the owner (a busy student who runs a small agency) about the message below.
+Ring only if ALL three hold:
+1. Only he can do it: no AI deputy or the AI itself can decide or work around it.
+2. Waiting costs something concrete. Assume he next looks at a screen in about 3 hours (in the morning if it is night).
+   At least one: a person outside is in a live conversation RIGHT NOW waiting for something only he can give (a price,
+   a contract, a commitment); a stated deadline falls before he next looks; money, an account or security is being
+   harmed now; something public is wrong and visible.
+3. You can state the loss and its time in one sentence ("X is lost by HH:MM if he does not act").
+NOT worth a call: a login or setup step, approving a draft or a reply (his deputy approves drafts), a lead who wrote
+and can get an answer in a few hours, a question offering options or a next step, a report, finished work, an idle
+AI session. When unsure: no.
+Now: {now}.
+Message:
+\"\"\"{text}\"\"\"
+Answer JSON {{"ring": true|false, "kind": "security"|"money"|"crisis"|"person_waiting"|"deadline"|"other",
+"loss": "one short sentence in Indonesian: what is lost by when, or why it can wait"}}"""
+
+
+def night(t):
+    a, b = (int(x) for x in QUIET_HOURS.split("-"))
+    h = time.localtime(t).tm_hour
+    return (h >= a or h < b) if a > b else a <= h < b
+
+
+def gate(text, now):
+    """None when this call may ring, else why it does not."""
+    v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:]))
+    if v and v.get("ring") is not True:  # no answer from Gemini: let it through, the cap still holds
+        return "bisa menunggu: " + str(v.get("loss") or "tidak ada yang hilang kalau menunggu")
+    if v.get("kind") in ("security", "money", "crisis"):
+        return None
+    if night(now):
+        return "jam tenang (" + QUIET_HOURS.replace("-", ".00-") + ".00), hanya keamanan, uang, atau krisis yang berdering"
+    if RANG_AT and now - RANG_AT[-1] < GAP:
+        return f"sudah ada telepon kurang dari {GAP // 60} menit lalu"
+    if sum(now - t < 86400 for t in RANG_AT) >= PER_DAY:
+        return f"jatah {PER_DAY} telepon hari ini sudah terpakai"
+    return None
+
+
 def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
-    held = by == "agent" and not test and time.time() < QUIET["until"]
+    now, held = time.time(), None
+    if by == "agent" and not test:
+        if now < QUIET["until"]:
+            held = ("telepon sebelumnya tidak dijawab, HP diam sampai "
+                    + time.strftime("%H:%M", time.localtime(QUIET["until"])))
+        elif GATE:
+            held = gate(text, now)
+        if not held and GATE:
+            RANG_AT.append(now)
+            if HELD:  # one call carries everything that waited
+                text += "\n\nJuga menunggu, tidak ditelepon tadi:\n" + "\n".join(
+                    time.strftime("%H:%M ", time.localtime(t)) + x for t, x in HELD)
+                HELD.clear()
     c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "source": source,
-         "state": "missed" if held else "ringing" if by == "agent" else "live",
+         "state": "missed" if held else "ringing" if by == "agent" else "live", "held": held,
          "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
          "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}
     with LOCK:
@@ -504,8 +554,8 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
     if why:
         trace(c, "gate", f"Penyaring menilai ini keputusan bos: {why}")
     if held:
-        trace(c, "end", "Tidak berdering: telepon sebelumnya tidak dijawab, HP diam sampai "
-              + time.strftime("%H:%M", time.localtime(QUIET["until"])))
+        HELD[:] = HELD[-9:] + [(now, text.split("\n")[0][:200])]
+        trace(c, "end", "Tidak berdering: " + held)
         return c
     if by == "user":
         answered()
@@ -613,9 +663,9 @@ def mcp_tool(name, args):
             return "message is required", True
         c = new_call("Pesan dari asisten AI Bos (lewat konektor): " + msg, ref="mcp", why="diminta asisten AI lewat konektor",
                      source="mcp")
-        if c["state"] == "missed":  # held: the owner did not answer the last call
-            return ("The owner did not answer the last call, so Dering keeps their phone quiet until "
-                    + time.strftime("%H:%M", time.localtime(QUIET["until"])) + ". Try again after that."), True
+        if c["held"]:
+            return ("Dering did not ring the owner: " + c["held"] + ". The message waits for their next call. Do not call "
+                    "again about this; carry on with other work or leave it for when they look."), True
         time.sleep(3)  # the relay answers at once when no phone is connected
         if unreachable(c):  # with Firebase the app is asleep until the message wakes it: keep ringing
             hang(c, "missed")
@@ -816,7 +866,7 @@ def unreachable(c):
 
 
 def public(c):
-    d = {k: c[k] for k in ("id", "ref", "text", "state", "by", "at", "log")}
+    d = {k: c.get(k) for k in ("id", "ref", "text", "state", "by", "at", "log", "held")}
     if c["state"] in ("ringing", "missed") and unreachable(c):
         d["log"] = d["log"] + [("error", "HP tidak tersambung ke relay: dering tidak sampai")]
     return d

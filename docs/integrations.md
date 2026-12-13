@@ -24,13 +24,25 @@ curl -X POST http://127.0.0.1:8790/call -H "X-Token: <token>" -H "Content-Type: 
 |---|---|
 | `text` | Required. The report. The AI opens the call with its core and the one decision needed. |
 | `ref` | Anything of yours (a job id, a workflow id). It comes back with your instructions. |
-| `test` | `true` rings and talks, but passes nothing on to the webhook. |
+| `test` | `true` always rings and talks (no urgency gate), and passes nothing on to the webhook. |
 
 The answer is the call: `{"id": "...", "state": "ringing", ...}`. Follow it with `GET /call/<id>`: `state` goes
 `ringing` > `live` > `ended`, or `missed` when nobody answers within 60 seconds. `log` holds the conversation and
 every instruction that was passed on (`forward`).
 
 [`examples/ring.py`](../examples/ring.py) does all of this in 20 lines of Python and prints the result.
+
+### Which calls ring
+
+Every call from an AI (the HTTP API, the connector, the Claude Code hook) passes one gate, so the phone does not
+become another notification feed. Gemini rings only when all three hold: only you can do it; waiting a few hours
+(until morning at night) costs something concrete, such as a person in a live chat waiting for your price, a deadline,
+money or an account being harmed, or something public going wrong; and the loss can be said in one sentence. A login,
+a draft to approve, or a lead who can get an answer later does not ring.
+
+On top of that: at most one call per 30 minutes and 6 a day, and from 22.00 to 07.00 only security, money and crises
+ring (these three also go past the limits). What did not ring is read out at the start of the next call that does,
+and `state` is `missed` with the reason in `held`. `/live` shows every decision. `DERING_GATE=off` turns the gate off.
 
 **n8n, Make, Zapier (running on the same laptop):** an HTTP Request node, POST to `http://127.0.0.1:8790/call`,
 header `X-Token`, JSON body `{"text": "...", "ref": "..."}`. For the answer, point `DERING_WEBHOOK` at a Webhook
@@ -127,6 +139,9 @@ The setup page writes the first two for you.
 | `DERING_PORT` | Port. Default `8790`. |
 | `DERING_WAIT_SECONDS` | How long a stopped Claude Code session waits before the urgency check. Default `150`. |
 | `DERING_PAUSE_SECONDS` | After a declined or unanswered call, new calls stay quiet this long (default `300`, 5 minutes), then 10, 20, 40 minutes for each unanswered call in a row, then 5 again; answering resets it. |
+| `DERING_GATE` | `off` rings for every call, without the urgency check and limits. Default `on`. |
+| `DERING_QUIET_HOURS` | Night, when only security, money and crises ring. Default `22-7`. |
+| `DERING_GAP_SECONDS`, `DERING_CALLS_PER_DAY` | At most one call per this many seconds (default `1800`) and this many a day (default `6`). |
 | `DERING_BELL` | Address of the Firebase bell. Default: `/bell` on your relay. See [how it works](how-it-works.md#the-bell). |
 | `DERING_NTFY` | ntfy server for the backup ring. Default `https://ntfy.sh`. |
 | `DERING_HOST`, `DERING_PUBLIC_URL` | No relay: `DERING_HOST=0.0.0.0` lets the app reach the laptop directly on the same Wi-Fi or your own VPN. |

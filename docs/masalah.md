@@ -1,7 +1,7 @@
 # HP tidak berdering? Dan masalah lain
 
-Mulai dari sini: buka `http://127.0.0.1:8790/live` di laptop, lalu kirim telepon tes
-(`python examples/ring.py "tes"`). Halaman itu menampilkan tiap langkah telepon dan di mana ia berhenti.
+Mulai dari sini: buka `http://127.0.0.1:8790/live` di laptop, lalu tekan **Telepon tes ke HP** di
+`http://127.0.0.1:8790/pair`. Halaman itu menampilkan tiap langkah telepon dan di mana ia berhenti.
 
 ## HP tidak berdering
 

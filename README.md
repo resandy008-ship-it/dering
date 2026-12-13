@@ -79,7 +79,7 @@ seperti telepon WhatsApp. Tidak ada yang perlu diatur di HP.
 **5. Coba.**
 
 - Di aplikasi, ketuk **Telepon agent** dan bicaralah. Kalau AI menjawab, mikrofon, kunci Gemini dan relay sudah benar.
-- Buat HP berdering: buka folder Dering di terminal, lalu jalankan `python examples/ring.py "Halo, ini tes"`
+- Buat HP berdering: buka `http://127.0.0.1:8790/pair` di laptop dan tekan **Telepon tes ke HP**
   (di macOS dan Linux: `python3`).
 - Ingin melihat apa yang terjadi di balik layar? Buka `http://127.0.0.1:8790/live` di laptop.
 
@@ -172,7 +172,7 @@ to Cloudflare, typing the Gemini key, installing the app on the phone).
    notifications, full-screen calls and "no battery optimisation".
 4. **Done.** The phone now rings full screen when an agent calls, also with the screen off and Dering closed.
 5. **Try it:** tap **Telepon agent** in the app to talk to the AI, then run
-   `python examples/ring.py "Hello, this is a test"` in the Dering folder to make the phone ring.
+   press **Telepon tes ke HP** on `http://127.0.0.1:8790/pair` to make the phone ring.
 
 > **About the wake-up.** Many phones freeze background apps; a Firebase message, the way messaging apps ring, still
 > gets through. The released APK carries the address of a small "bell" run by the maintainer that sends it. The bell

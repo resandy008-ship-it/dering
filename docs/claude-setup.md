@@ -58,8 +58,7 @@ Ask the user to:
 
 ## 6. Test
 
-Ask the user to press **Telepon tes ke HP** on the pairing page (or run `python examples/ring.py "Tes"` in the
-Dering folder). The phone should ring within a few seconds. `http://127.0.0.1:8790/live` shows each step of the call;
+Ask the user to press **Telepon tes ke HP** on the pairing page. The phone should ring within a few seconds. `http://127.0.0.1:8790/live` shows each step of the call;
 "Dering dikirim lewat Firebase" means the wake-up went out. If it does not ring, follow `docs/masalah.md`.
 
 ## 7. Optional: connect AI tools
