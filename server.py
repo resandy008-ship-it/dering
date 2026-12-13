@@ -435,7 +435,7 @@ def ring_bell(call):
     url = os.environ.get("DERING_BELL") or RELAY.replace("wss://", "https://").replace("ws://", "http://") + "/bell"
     try:
         req = urllib.request.Request(url, json.dumps({"token": FCM_FILE.read_text().strip(), "id": call["id"]}).encode(),
-                                     {"Content-Type": "application/json"})
+                                     {"Content-Type": "application/json", "User-Agent": "Dering"})  # Cloudflare refuses Python's
         urllib.request.urlopen(req, timeout=10).close()
         trace(call, "relay", "Dering dikirim lewat Firebase")
     except Exception as e:
