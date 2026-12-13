@@ -10,5 +10,5 @@ if not exist .fcm-key.json (
 cd worker
 type ..\.fcm-key.json | npx.cmd wrangler@4 secret put FCM_SERVICE_ACCOUNT
 echo.
-echo Selesai. Tutup jendela ini dan bilang "udah" ke Claude.
+echo Selesai. Kuncinya sudah tersimpan di relay. Jendela ini boleh ditutup.
 pause

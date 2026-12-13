@@ -22,6 +22,10 @@ threading.Thread(target=hook.serve_forever, daemon=True).start()
 os.environ["DERING_WEBHOOK"] = f"http://127.0.0.1:{hook.server_port}/"
 
 import server  # noqa: E402  (env must be set first)
+import tempfile as _tmp, pathlib as _pl  # noqa: E402
+_sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
+server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
+                                                                     _sandbox / ".ntfy-topic", _sandbox / "answers")
 
 server.brain = lambda call, said, on_sentence=None: "Siap, saya teruskan.\nFORWARD: kirim semua draf" if "kirim" in said else "Ada 2 draf menunggu."
 server.warm = lambda c: c["ready"].set()  # no real Claude in tests

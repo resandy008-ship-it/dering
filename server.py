@@ -3,7 +3,7 @@
 Your system rings you:   POST /call {"text": "<report>", "ref": "<anything>"}   (header X-Token)
 You talk, Claude answers. Clear instructions you give are POSTed to DERING_WEBHOOK
 as {"call": id, "ref": ref, "text": instruction}. You can also call Claude from the page.
-Speech-to-text and text-to-speech run in the browser/phone; the server only handles text.
+Your voice is turned into text here through Gemini (POST /hear); the phone speaks the replies.
 
 Env: DERING_TOKEN (else a .token file is made), DERING_PORT (8790),
 DERING_WEBHOOK, DERING_CONTEXT_URL (GET, plain text given to Claude at call start),
@@ -584,7 +584,7 @@ def mcp_tool(name, args):
         c = new_call("Pesan dari asisten AI Bos (lewat konektor): " + msg, ref="mcp", why="diminta asisten AI lewat konektor",
                      source="mcp")
         time.sleep(3)  # the relay answers at once when no phone is connected
-        if LINK and LINK.phone_away >= c["at"]:
+        if unreachable(c):  # with Firebase the app is asleep until the message wakes it: keep ringing
             hang(c, "missed")
             return "The owner's phone is not connected to Dering right now (the app was closed by the phone). Try later.", True
         return (f"The owner's phone is ringing. call_id: {c['id']}. Use get_call_result with this id to wait for the answer "
@@ -618,7 +618,7 @@ def mcp(secret, body):
         return 202, ""
     if method == "initialize":
         result = {"protocolVersion": params.get("protocolVersion") or "2025-06-18", "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "dering", "version": "1.2"},
+                  "serverInfo": {"name": "dering", "version": "1.7"},
                   "instructions": "Dering phones the owner for decisions only they can make. Use it sparingly."}
     elif method == "ping":
         result = {}
@@ -644,7 +644,7 @@ def expire():
     with LOCK:
         for c in CALLS.values():
             if c["state"] == "ringing" and now - c["at"] > RING_SECONDS:
-                if LINK and LINK.phone_away >= c["at"]:
+                if unreachable(c):
                     trace(c, "error", "HP tidak tersambung ke relay: dering tidak sampai")
                 hang(c, "missed")
     return True
@@ -763,6 +763,10 @@ def pair_page():
 <li>Buka aplikasinya, ketuk <b>Scan QR dari laptop</b>, lalu arahkan ke kode ini.</li>
 <li>Izinkan semua yang diminta (mikrofon, notifikasi, layar panggilan, baterai).</li></ol>
 <small>Kode ini berisi kunci pasangan HP-mu. Jangan difoto atau dibagikan ke orang lain.</small>
+<form method="post" action="/pair/test" style="margin-top:20px"><input type="hidden" name="nonce" value="{SETUP_NONCE}">
+<button style="padding:12px 20px;border-radius:12px;border:0;background:#2fbf71;color:#fff;font-size:16px;cursor:pointer">
+Telepon tes ke HP</button></form>
+<small>Sudah memindai? Tekan tombol ini: HP-mu harus berdering dalam beberapa detik.</small>
 <h2 style="margin-top:40px;font-weight:600">Konektor untuk Claude</h2>
 <ol><li>Di Claude buka <b>Pengaturan &gt; Konektor</b>, pilih <b>Tambah konektor kustom</b>.</li>
 <li>Nama: <b>Dering</b>. URL: alamat di bawah ini (ketuk untuk menyalin).</li>
@@ -773,9 +777,14 @@ def pair_page():
 </body></html>"""
 
 
+def unreachable(c):
+    """The relay had no phone to ring for this call, and Firebase cannot wake one either (no token from the app)."""
+    return bool(LINK) and LINK.phone_away >= c["at"] and not FCM_FILE.exists()
+
+
 def public(c):
     d = {k: c[k] for k in ("id", "ref", "text", "state", "by", "at", "log")}
-    if LINK and c["state"] in ("ringing", "missed") and LINK.phone_away >= c["at"]:  # the relay had no phone to ring
+    if c["state"] in ("ringing", "missed") and unreachable(c):
         d["log"] = d["log"] + [("error", "HP tidak tersambung ke relay: dering tidak sampai")]
     return d
 
@@ -846,6 +855,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(403, setup_page('<p class="err">Halaman ini sudah lama. Coba lagi.</p>').encode(), "text/html; charset=utf-8")
             page = setup(form)
             return self.redirect("/pair") if page is None else self.send(200, page.encode(), "text/html; charset=utf-8")
+        if self.path == "/pair/test" and local:  # the test ring button on the pairing page
+            form = dict(urllib.parse.parse_qsl(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 10_000)).decode()))
+            if secrets.compare_digest(form.get("nonce", ""), SETUP_NONCE):
+                new_call("Ini telepon tes dari Dering. Kalau HP-mu berdering, semuanya sudah tersambung.", "tes", test=True)
+            return self.redirect("/pair")
         if not self.authed():
             return
         try:

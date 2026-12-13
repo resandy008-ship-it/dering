@@ -8,6 +8,10 @@ from pathlib import Path
 os.environ["DERING_TOKEN"] = "test"
 os.environ["DERING_BRAIN"] = "claude"  # the fake brain; also on machines without Claude Code (CI)
 import pair, server, ws  # noqa: E402
+import tempfile as _tmp, pathlib as _pl  # noqa: E402
+_sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
+server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
+                                                                     _sandbox / ".ntfy-topic", _sandbox / "answers")
 
 # sealing: round trip, and refusals for the wrong key, the wrong box, or a changed byte
 k1, k2 = pair.b64e(b"\1" * 32), pair.b64e(b"\2" * 32)
@@ -185,6 +189,14 @@ assert st == 200 and "ditolak" in page and not server.ENV_FILE.exists()
 st, _, page = post_setup(me, {"nonce": server.SETUP_NONCE, "relay": "http://plain.example"})
 assert st == 200 and "https://" in page and not server.ENV_FILE.exists()
 os.environ.pop("GEMINI_API_KEY", None)
+# the test ring button on /pair: rings a test call, only with the page's nonce
+n = len(server.CALLS)
+con = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+con.request("POST", "/pair/test", "nonce=wrong", {"Host": me, "Content-Type": "application/x-www-form-urlencoded"})
+assert con.getresponse().status == 303 and len(server.CALLS) == n
+con = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+con.request("POST", "/pair/test", urllib.parse.urlencode({"nonce": server.SETUP_NONCE}), {"Host": me, "Content-Type": "application/x-www-form-urlencoded"})
+assert con.getresponse().status == 303 and len(server.CALLS) == n + 1 and list(server.CALLS.values())[-1]["test"]
 st, where, _ = post_setup(me, {"nonce": server.SETUP_NONCE, "key": "good-key", "relay": "https://dering-relay.x.workers.dev/"})
 assert st == 303 and where == "/pair", (st, where)
 env = server.ENV_FILE.read_text()

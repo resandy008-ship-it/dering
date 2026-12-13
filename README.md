@@ -1,154 +1,168 @@
 # Dering
 
-**Your AI agents call you.** When an agent working for you needs a decision, your phone rings like a real call:
-a full-screen incoming-call screen, swipe up to answer, and the agent tells you what happened. You answer by voice,
-and your instruction goes back to your system. You can also call your agent whenever you want.
+**Agent AI-mu menelepon kamu.** Saat agent yang bekerja untukmu butuh keputusan, HP-mu berdering seperti telepon
+sungguhan. Kamu angkat, AI menjelaskan apa yang terjadi, kamu jawab pakai suara, dan perintahmu kembali ke sistem
+yang menelepon.
 
-- **A real phone call, not a chat.** Full-screen ringing over the lock screen, swipe to answer or decline, earpiece
-  audio, screen off at your ear, talk over the agent to interrupt it.
+[English](#english) · [Mulai](#mulai) · [Hubungkan ke sistemmu](docs/integrations.md) ·
+[Cara kerja dan privasi](docs/how-it-works.md) · [HP tidak berdering?](docs/masalah.md)
+
+![Cara kerja Dering: agent AI, laptop, relay, HP](docs/diagram.svg)
+
+- **Telepon, bukan chat.** Layar panggilan penuh di atas layar kunci, geser untuk angkat, suara di speaker telinga,
+  layar mati saat HP di telinga. Kamu bisa memotong AI saat ia bicara.
+- **Milikmu sendiri, gratis.** Tanpa pulsa, tanpa nomor telepon, tanpa akun di server kami: server kecil di laptopmu,
+  aplikasi Android, dan relay di akun Cloudflare gratis milikmu. Isi telepon antara HP dan laptop terenkripsi ujung
+  ke ujung.
+- **Bisa disambungkan ke apa saja.** Satu panggilan HTTP untuk menelepon dirimu, konektor (MCP) untuk Claude dan
+  aplikasi AI lain, dan hook untuk Claude Code.
+
+Versi 1.6 · Android 8.1 ke atas · Lisensi Apache-2.0
+
+## Untuk apa
+
+- **Sesi Claude Code yang menunggumu.** Sesi berhenti dan kamu tidak menjawab 2,5 menit; kalau ia memang butuh
+  manusia (login, persetujuan, error yang tidak bisa ia perbaiki), HP-mu berdering. Jawabanmu masuk ke sesi itu.
+- **Otomasi yang butuh persetujuan.** Alur n8n, Make atau skripmu sendiri menelepon: "Deploy gagal. Ulangi atau
+  batalkan?" Jawabanmu dikirim ke webhook-mu.
+- **Aplikasi AI yang perlu bertanya.** Minta Claude: "telepon aku lewat Dering, tanya mau makan siang apa."
+- **Kamu yang menelepon.** Tombol **Telepon agent** di aplikasi: bicara dengan AI yang tahu keadaan sistemmu.
+
+## Yang kamu butuhkan
+
+| | |
+|---|---|
+| HP Android | Android 8.1 ke atas, dengan layanan Google Play. Belum ada versi iPhone. |
+| Laptop atau PC | Windows, macOS atau Linux. **Harus tetap menyala dan tersambung internet**: Dering hidup di sana. Laptop mati atau tidur berarti telepon tidak sampai. |
+| Kunci Gemini | Gratis dari Google AI Studio. Dipakai untuk mengubah suaramu jadi teks, dan untuk AI yang bicara. |
+| Akun Cloudflare | Gratis. Untuk relay, supaya HP bisa dijangkau dari mana saja. Tombol Deploy-nya juga meminta akun GitHub. |
+| Waktu | Sekitar 15 menit. |
+
+## Mulai
+
+**1. Di laptop.** Buka halaman [Releases](../../releases/latest), unduh `Source code (zip)`, lalu ekstrak. Klik dua
+kali `start.bat` (Windows) atau jalankan `./start.sh` (macOS, Linux). Di Windows, kalau Python belum ada, `start.bat`
+memasangnya sendiri. Biarkan jendelanya terbuka.
+
+**2. Isi halaman setup.** Halaman ini terbuka sendiri di browser.
+
+- Buat **kunci Gemini** gratis di [aistudio.google.com/apikey](https://aistudio.google.com/apikey), lalu tempel.
+- Klik **Deploy ke Cloudflare** dan ikuti langkahnya sampai selesai. Salin alamat `https://….workers.dev` yang
+  muncul, lalu tempel di kolom relay.
+
+**3. Di HP.** Unduh `Dering-1.6.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
+"sumber tidak dikenal": izinkan untuk sekali ini). Buka Dering, ketuk **Scan QR dari laptop**, arahkan ke kode QR di
+layar laptop. Kode QR belum tampil? Klik dua kali `Sambungkan HP.bat`, atau buka `http://127.0.0.1:8790/pair`.
+Izinkan semua yang diminta: mikrofon, notifikasi, layar panggilan, baterai.
+
+**4. Supaya HP berbunyi saat agent menelepon.** Pasang [ntfy](https://play.google.com/store/apps/details?id=io.heckel.ntfy),
+lalu di Dering buka ikon gerigi > **Cadangan dering lewat ntfy** dan tekan Subscribe. Di ntfy, atur bunyi prioritas
+Max ke nada dering.
+
+> **Jujur soal versi 1.6.** APK di Releases dibangunkan lewat Firebase, cara yang sama dengan aplikasi chat. Sinyal
+> itu hanya bisa dikirim oleh relay yang memegang kunci Firebase milik APK tersebut, dan relay yang baru kamu pasang
+> tidak memegangnya. Jadi untuk sekarang telepon datang sebagai notifikasi ntfy, kira-kira 20 detik setelah agent
+> menelepon: ketuk untuk mengangkat, lalu bicara seperti biasa. Layar dering penuh baru muncul kalau kamu membangun
+> APK dengan Firebase milikmu sendiri ([caranya](docs/how-it-works.md#your-own-firebase)). Karena itu langkah 4
+> wajib, bukan pilihan.
+
+**5. Coba.**
+
+- Di aplikasi, ketuk **Telepon agent** dan bicaralah. Kalau AI menjawab, mikrofon, kunci Gemini dan relay sudah benar.
+- Buat HP berdering: buka folder Dering di terminal, lalu jalankan `python examples/ring.py "Halo, ini tes"`
+  (di macOS dan Linux: `python3`).
+- Ingin melihat apa yang terjadi di balik layar? Buka `http://127.0.0.1:8790/live` di laptop.
+
+Ada yang tidak jalan? Lihat [HP tidak berdering?](docs/masalah.md)
+
+## Hubungkan ke sistemmu
+
+Dari skrip atau sistem apa pun di laptop yang sama:
+
+```
+curl -X POST http://127.0.0.1:8790/call -H "X-Token: <isi file .token>" -H "Content-Type: application/json" \
+     -d '{"text": "Deploy gagal di main. Ulangi atau batalkan?", "ref": "deploy-42"}'
+```
+
+Perintah yang kamu ucapkan dikirim ke alamat `DERING_WEBHOOK` sebagai
+`{"call": "...", "ref": "deploy-42", "text": "batalkan dan kabari tim"}`.
+
+Selengkapnya di [docs/integrations.md](docs/integrations.md): n8n, konektor untuk Claude, hook Claude Code, dan
+semua pengaturan.
+
+## Siapa yang bicara di telepon
+
+- **Gemini** (bawaan): satu kunci gratis untuk mengubah suara jadi teks sekaligus menjawab. Model kecil kadang
+  menebak, jadi tiap perintah yang mau diteruskan diperiksa sekali lagi; jawaban yang tidak jelas ("ok" untuk
+  pertanyaan pilih A atau B) membuat AI bertanya ulang, bukan bertindak.
+- **Claude** (lewat [Claude Code](https://claude.com/claude-code), memakai paket Claude-mu): dipakai otomatis kalau
+  perintah `claude` terpasang dan sudah login. Suaramu tetap diubah jadi teks oleh Gemini.
+
+AI di telepon hanya bicara. Ia tidak bisa mengerjakan apa pun sendiri: yang terjadi hanyalah perintahmu diteruskan
+ke sistem yang menelepon.
+
+## Batasan
+
+- Laptop harus menyala, tidak tidur, dan tersambung internet. Tidak ada server kami yang menggantikannya.
+- Hanya Android. Dirancang untuk satu pemilik dengan satu HP.
+- Telepon berdering 60 detik, lalu tercatat tidak terjawab. Jangan dipakai untuk hal darurat.
+- Suaramu dikirim ke Google (Gemini) untuk diubah jadi teks. Rinciannya, siapa melihat apa, ada di
+  [Cara kerja dan privasi](docs/how-it-works.md).
+- Kunci Gemini gratis punya batas pemakaian harian dari Google.
+- Tampilan aplikasi berbahasa Indonesia. AI menjawab dalam bahasa yang kamu pakai.
+- HP yang dihentikan paksa (Setelan > Paksa berhenti) tidak berdering sampai Dering dibuka lagi: aturan Android.
+
+## Bantuan dan kontribusi
+
+Masalah atau ide: buka [Issue](../../issues). Mau ikut membangun: [CONTRIBUTING.md](CONTRIBUTING.md). Celah
+keamanan: [SECURITY.md](SECURITY.md). Riwayat versi: [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## English
+
+**Your AI agents call you.** When an agent working for you needs a decision, your phone rings like a real call: a
+full-screen incoming-call screen, swipe to answer, and an AI that knows the context tells you what happened. You
+answer by voice, and your instruction goes back to the system that called.
+
+- **A real phone call, not a chat.** Rings over the lock screen, earpiece audio, screen off at your ear, talk over
+  the agent to interrupt it.
 - **Free, and yours.** No carrier, no Twilio, no account with us: a small server on your laptop, the Android app, and
-  a relay on your own free Cloudflare account. Everything between the phone and your laptop is encrypted end to end.
-- **Plugs into anything.** Ring yourself with one HTTP call and get your spoken instructions back on a webhook, or let
-  Claude ring you through the Dering connector.
+  a relay on your own free Cloudflare account. The call between phone and laptop is encrypted end to end.
+- **Plugs into anything.** One HTTP call to ring yourself, an MCP connector for Claude and other AI apps, and hooks
+  for Claude Code sessions that are stuck waiting for you.
 
-## Pasang dalam 10 menit (Bahasa Indonesia)
+**You need:** an Android phone (8.1+, with Google Play services), a laptop or PC that **stays on and online**
+(Windows, macOS or Linux), a free Gemini key, a free Cloudflare account (the Deploy button also asks for a GitHub
+account), and about 15 minutes. The app's screens are in Indonesian; the AI answers in the language you speak.
 
-Yang dibutuhkan: HP Android, laptop (Windows, macOS atau Linux), kunci Gemini gratis, akun Cloudflare gratis.
+### Set up
 
-1. **Laptop:** unduh Dering dari halaman [Releases](../../releases) (file `Source code (zip)`), ekstrak, lalu klik dua
-   kali `start.bat` (Windows) atau jalankan `./start.sh` (macOS/Linux). Kalau Python belum ada, `start.bat`
-   memasangnya sendiri.
-2. **Halaman setup** terbuka di browser:
-   - tempel **kunci Gemini** gratis dari [aistudio.google.com/apikey](https://aistudio.google.com/apikey);
-   - klik **Deploy ke Cloudflare** untuk memasang relay milikmu sendiri, lalu tempel alamat `https://….workers.dev`-nya.
-3. **HP:** pasang `Dering-x.y.apk` dari [Releases](../../releases), buka, ketuk **Scan QR dari laptop**, lalu arahkan ke
-   kode QR di laptop (klik dua kali `Sambungkan HP.bat` kalau halamannya belum terbuka; Dering ikut dinyalakan).
-   Izinkan semua yang diminta. Pengaturan lain ada di ikon gerigi.
-4. **Cadangan dering lewat ntfy** (disarankan untuk Infinix, Xiaomi, Oppo, Vivo: di HP ini menutup aplikasi sama
-   dengan mematikannya): pasang [ntfy](https://play.google.com/store/apps/details?id=io.heckel.ntfy), lalu di Dering
-   buka gerigi > **Cadangan dering lewat ntfy** dan tekan Subscribe. Kalau Dering sedang tertutup, telepon datang sebagai
-   notifikasi ntfy prioritas tertinggi; ketuk untuk mengangkat. Di ntfy, atur bunyi prioritas Max ke nada dering.
-
-Coba: buka `http://127.0.0.1:8790/live` di laptop untuk melihat proses di balik layar, lalu kirim telepon tes
-(lihat **Ring yourself** di bawah).
-
-## Set up (English)
-
-You need an Android phone, a laptop (Windows, macOS or Linux), a free Gemini key and a free Cloudflare account.
-
-1. **Laptop:** download the source zip from [Releases](../../releases), unzip it, and run `start.bat` (Windows; it
-   installs Python with winget if needed) or `./start.sh` (macOS/Linux, needs Python 3).
-2. **The setup page** opens in your browser: paste a free Gemini key from
-   [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then deploy your own relay:
+1. **Laptop:** download `Source code (zip)` from [Releases](../../releases/latest), unzip, and run `start.bat`
+   (Windows; installs Python with winget if needed) or `./start.sh` (macOS, Linux; needs Python 3).
+2. **Setup page** (opens in your browser): paste a free Gemini key from
+   [aistudio.google.com/apikey](https://aistudio.google.com/apikey), then deploy your own relay and paste its
+   `https://….workers.dev` address:
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/resandy008-ship-it/dering/tree/main/worker)
 
-   and paste its `https://….workers.dev` address.
-3. **Phone:** install the APK from [Releases](../../releases), tap **Scan QR dari laptop** and scan the code on the
-   laptop's screen (`Sambungkan HP.bat` opens it, starting Dering if needed). Allow the microphone, notifications, full-screen calls and "no battery optimisation".
-4. **Backup ring through ntfy** (recommended where closing an app force-stops it): install
-   [ntfy](https://ntfy.sh), then in Dering open the gear > **Cadangan dering lewat ntfy** and subscribe. When Dering
-   is not running, the laptop sends a top-priority ntfy notification instead (no report text in it); tapping it
-   opens Dering's call screen and answers.
+3. **Phone:** install `Dering-1.6.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
+   the code on the laptop (`Sambungkan HP.bat`, or `http://127.0.0.1:8790/pair`). Allow the microphone,
+   notifications, full-screen calls and "no battery optimisation".
+4. **So the phone sounds when an agent calls:** install [ntfy](https://ntfy.sh), then in Dering open the gear >
+   **Cadangan dering lewat ntfy** and subscribe.
+5. **Try it:** tap **Telepon agent** in the app to talk to the AI, then run
+   `python examples/ring.py "Hello, this is a test"` in the Dering folder to make the phone ring.
 
-## Who talks on the call
+> **Honest note on 1.6.** The released APK is woken through Firebase, the way messaging apps are. Only a relay that
+> holds the Firebase key of that APK can send the wake-up, and the relay you just deployed does not. So for now a
+> call arrives as an ntfy notification about 20 seconds after the agent rings: tap it to answer, then talk as usual.
+> The full-screen ring needs an APK built with
+> [your own Firebase project](docs/how-it-works.md#your-own-firebase). That makes step 4 required, not optional.
 
-- **Gemini** (default): one free key does speech to text and the replies, about 1.5 to 3 seconds a turn. Small models
-  sometimes guess, so every instruction they want to pass on gets a second check, and an unclear answer ("ok" to an
-  either-or question) makes the agent ask again instead of acting.
-- **Claude** ([Claude Code](https://claude.com/claude-code), on your Claude plan): used automatically when the `claude`
-  CLI is installed and logged in. Gemini still turns your voice into text.
-
-Replies are spoken by the phone's own voice, or by an ElevenLabs voice if you set `ELEVENLABS_API_KEY`.
-
-## Ring yourself
-
-From any script or system on the laptop:
-
-```
-curl -X POST http://127.0.0.1:8790/call -H "X-Token: <token from .token>" -H "Content-Type: application/json" \
-     -d '{"text": "Deploy failed on main. Retry or roll back?", "ref": "deploy-42"}'
-```
-
-`examples/ring.py` does the same in Python and waits for the result. If nobody answers within 60 seconds, the call
-is marked missed (`GET /call/<id>`). `"test": true` rings without passing instructions on.
-
-**n8n, Make, Zapier:** an HTTP Request node, POST to `http://127.0.0.1:8790/call`, header `X-Token`, JSON body
-`{"text": "...", "ref": "..."}`. For the answer, point `DERING_WEBHOOK` at a Webhook node.
-
-## Get your instructions back
-
-When you tell the agent to do something, it confirms it, and the server POSTs to `DERING_WEBHOOK`:
-
-```json
-{"call": "<call id>", "ref": "deploy-42", "text": "roll back and tell the team"}
-```
-
-with the same `X-Token` header, so your webhook can check it.
-
-## Let Claude call you
-
-The pairing page (`http://127.0.0.1:8790/pair`) also shows a **connector** address. In Claude, add it as a custom
-connector; then ask Claude, for example, "call me on Dering and ask what I want for lunch". It gets two tools,
-`call_owner` and `get_call_result`, and the answer goes back to Claude. Anyone with that address can ring your phone:
-keep it private.
-
-## How the phone reaches the laptop
-
-A laptop at home has no public address. Both keep a WebSocket open to **your relay** (`worker/`, a Cloudflare Worker
-on your own account), which passes messages between them; each laptop–phone pair has its own room. Requests and
-answers are sealed end to end with a key that only the laptop and the phone hold: the relay sees random bytes. The key
-travels in the pairing QR's `#fragment`, which never reaches the relay. Replayed messages are refused.
-
-- Deploy without the button: `cd worker && npx wrangler login && npx wrangler deploy`. Idle sockets hibernate, so
-  quiet pairs cost nothing against the free plan's limits.
-- No relay: with `DERING_HOST=0.0.0.0` the app can talk to the laptop directly on the same Wi-Fi (or your own VPN;
-  set `DERING_PUBLIC_URL`).
-
-The seal is HMAC-SHA256 in counter mode plus HMAC-SHA256 (encrypt-then-MAC), because Python's standard library has no
-AES. `Seal.java` in the app is checked against `pair.py` on every build.
-
-## Settings (env vars, or the `.env` file next to server.py)
-
-| Variable | Meaning |
-|---|---|
-| `GEMINI_API_KEY` | Speech to text, and the replies when Gemini talks. Set on the setup page. |
-| `DERING_RELAY` | Your relay's address. Set on the setup page. |
-| `DERING_BRAIN` | `gemini` or `claude`. Default: `claude` when Claude Code is installed, else `gemini`. |
-| `DERING_GEMINI_MODELS` | Gemini models for the replies, tried in order. Default `gemini-flash-lite-latest,gemini-3.5-flash-lite`. |
-| `DERING_MODEL` | Claude model when Claude talks. Default `haiku`, for speed. |
-| `DERING_PROMPT` | Extra instructions: language, how to address you, who is who in your system. |
-| `DERING_CONTEXT_URL` | GET, plain text: your system's state, given to the agent when a call starts. |
-| `DERING_WEBHOOK` | Where your instructions are POSTed. |
-| `DERING_TOKEN` | Shared secret for `/call`. If unset, one is generated in `.token`. |
-| `DERING_PORT` | Port. Default 8790. |
-| `DERING_STT_MODELS` | Gemini speech-to-text models, tried in order. |
-| `ELEVENLABS_API_KEY`, `DERING_VOICE`, `DERING_VOICE_MODEL` | Optional ElevenLabs voice. |
-
-`ucapan.json` says how words are pronounced (for example `WA` is spoken "we a"); the transcript keeps the written form.
-
-## Privacy and limits
-
-- Your words go to Google (Gemini) for speech to text, and to Gemini or Anthropic for the replies. Nothing goes to us:
-  there is no "us" server.
-- With ntfy, ntfy.sh (or your own ntfy server) sees when a call rings, not what it is about.
-- The pairing QR holds the key: anyone with it can talk to your agents. The /pair and /setup pages only open on the
-  laptop itself; don't photograph the QR.
-- A phone that was force-stopped (Settings > Force stop) does not ring until Dering is opened again: Android rule.
-
-## Build and test
-
-GitHub Actions builds the APK on every push and attaches it to a release for every `v*` tag. With the
-`KEYSTORE_B64` and `KEYSTORE_PASS` repository secrets set, every build is signed with the same key and installs over
-the old app; without them (a fork) each build has a new debug key: uninstall first.
-
-```
-python test_server.py
-python test_relay.py
-```
-
-They run the whole call flow, directly and through a relay, with a fake agent, so they use no tokens.
+More: [connect it to your systems](docs/integrations.md) (HTTP, webhook, n8n, the connector, Claude Code hooks, all
+settings) and [how it works, privacy and limits](docs/how-it-works.md).
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See [LICENSE](LICENSE).

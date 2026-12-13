@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Celah keamanan / Security problem
+    url: https://github.com/resandy008-ship-it/dering/security/advisories/new
+    about: Laporkan secara tertutup, bukan lewat issue. Report privately, not in an issue.
+  - name: Panduan masalah / Troubleshooting
+    url: https://github.com/resandy008-ship-it/dering/blob/main/docs/masalah.md
+    about: HP tidak berdering? Baca ini dulu.

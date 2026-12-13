@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title id="t">Cara kerja Dering</title>
+  <desc id="d">Agent AI mengirim laporan ke server Dering di laptop. Laptop meneruskannya lewat relay Cloudflare milikmu ke HP Android, terenkripsi ujung ke ujung. HP berdering, kamu menjawab dengan suara, dan perintahmu kembali ke agent. Sinyal bangun lewat Firebase tidak berisi laporan.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5B9DFF"/>
+    </marker>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2fbf71"/>
+    </marker>
+    <marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#8C97AD"/>
+    </marker>
+  </defs>
+
+  <rect width="900" height="320" rx="20" fill="#0B1220"/>
+
+  <!-- end-to-end bracket: laptop to phone -->
+  <path d="M335,62 V48 H795 V62" fill="none" stroke="#2fbf71" stroke-width="2"/>
+  <rect x="455" y="35" width="220" height="26" rx="13" fill="#0B1220"/>
+  <text x="565" y="53" text-anchor="middle" font-size="14" fill="#2fbf71">terenkripsi ujung ke ujung</text>
+
+  <!-- boxes -->
+  <g stroke="#2a3654" stroke-width="1.5" fill="#141D33">
+    <rect x="20" y="80" width="170" height="130" rx="16"/>
+    <rect x="250" y="80" width="170" height="130" rx="16"/>
+    <rect x="480" y="80" width="170" height="130" rx="16"/>
+    <rect x="710" y="80" width="170" height="130" rx="16" stroke="#5B9DFF"/>
+  </g>
+
+  <g text-anchor="middle">
+    <g font-size="17" font-weight="600" fill="#F2F5FA">
+      <text x="105" y="118">Agent AI-mu</text>
+      <text x="335" y="118">Laptop</text>
+      <text x="565" y="118">Relay</text>
+      <text x="795" y="118">HP Android</text>
+    </g>
+    <g font-size="13" fill="#c9d2e3">
+      <text x="105" y="146">Claude Code, n8n,</text>
+      <text x="105" y="164">skrip, aplikasi AI</text>
+      <text x="335" y="146">server Dering</text>
+      <text x="335" y="164">+ AI yang bicara</text>
+      <text x="565" y="146">Cloudflare, akunmu</text>
+      <text x="565" y="164">sendiri, gratis</text>
+      <text x="795" y="146">berdering seperti</text>
+      <text x="795" y="164">telepon sungguhan</text>
+    </g>
+    <g font-size="12" fill="#8C97AD">
+      <text x="105" y="192">"butuh keputusan"</text>
+      <text x="335" y="192">harus tetap menyala</text>
+      <text x="565" y="192">hanya melihat data acak</text>
+      <text x="795" y="192">kamu jawab pakai suara</text>
+    </g>
+  </g>
+
+  <!-- report goes right, instruction comes back -->
+  <g fill="none" stroke-width="2">
+    <path d="M194,128 H246" stroke="#5B9DFF" marker-end="url(#a)"/>
+    <path d="M246,166 H194" stroke="#2fbf71" marker-end="url(#g)"/>
+    <path d="M424,147 H476" stroke="#5B9DFF" marker-start="url(#a)" marker-end="url(#a)"/>
+    <path d="M654,147 H706" stroke="#5B9DFF" marker-start="url(#a)" marker-end="url(#a)"/>
+  </g>
+
+  <!-- the bell: wakes the phone, carries no report -->
+  <path d="M565,214 V258 H795 V216" fill="none" stroke="#8C97AD" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#m)"/>
+  <text x="680" y="280" text-anchor="middle" font-size="12" fill="#8C97AD">sinyal bangun lewat Firebase (tanpa isi laporan)</text>
+
+  <!-- legend -->
+  <g font-size="12" fill="#c9d2e3">
+    <path d="M24,258 H52" stroke="#5B9DFF" stroke-width="2" marker-end="url(#a)"/>
+    <text x="60" y="262">laporan dan percakapan</text>
+    <path d="M52,284 H24" stroke="#2fbf71" stroke-width="2" marker-end="url(#g)"/>
+    <text x="60" y="288">perintahmu kembali ke agent</text>
+  </g>
+</svg>
