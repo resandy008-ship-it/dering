@@ -15,6 +15,11 @@ import org.json.JSONObject;
  * Dering while the screen is off). The message holds only the call's id; the call itself comes through the relay.
  */
 public class Fcm extends FirebaseMessagingService {
+    /** True when built with the Firebase config: then Firebase wakes Dering for each call and no standby is needed. */
+    static boolean available(Context c) {
+        return !com.google.firebase.FirebaseApp.getApps(c).isEmpty();
+    }
+
     /** Sends this phone's token to the laptop: on every reconnect, so a new pairing or a new token is picked up. */
     static void register(Context c) {
         try {

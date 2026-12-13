@@ -37,9 +37,21 @@ public class RingService extends Service {
     private volatile boolean running;
     private PowerManager.WakeLock wake;
 
+    /** Gets ready for calls. With Firebase nothing runs until a call wakes us (no standby notification);
+     *  without it (a fork) a foreground service keeps the relay open. */
     static void start(Context c) {
+        if (Fcm.available(c)) {
+            Fcm.register(c);
+            PendingIntent old = PendingIntent.getBroadcast(c, 9, new Intent(c, BootReceiver.class).setAction(BootReceiver.WATCHDOG),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE);
+            if (old != null) c.getSystemService(android.app.AlarmManager.class).cancel(old);  // the standby's watchdog
+            return;
+        }
         c.startForegroundService(new Intent(c, RingService.class));
     }
+
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable done = this::stopSelf;
 
     static void channels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
@@ -81,7 +93,12 @@ public class RingService extends Service {
         }
         if (!alive) RelayLink.note(this, "layanan siaga mulai" + (intent == null ? " (dinyalakan ulang sistem)" : ""));
         alive = true;
-        watchdog(this);
+        if (Fcm.available(this)) {  // woken for one call: stay while it rings (60 s) and a bit, then go
+            handler.removeCallbacks(done);
+            handler.postDelayed(done, 120_000);
+        } else {
+            watchdog(this);
+        }
         if (!running) {
             running = true;
             wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dering:poll");
@@ -105,7 +122,7 @@ public class RingService extends Service {
             };
             link.keepOpen();
         }
-        return START_STICKY;
+        return Fcm.available(this) ? START_NOT_STICKY : START_STICKY;
     }
 
     private final Set<String> seen = Collections.synchronizedSet(new HashSet<>());
@@ -203,6 +220,7 @@ public class RingService extends Service {
     public void onDestroy() {
         running = false;
         alive = false;
+        handler.removeCallbacks(done);
         if (wake != null && wake.isHeld()) wake.release();
         super.onDestroy();
     }
