@@ -13,6 +13,7 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context c, Intent i) {
         String a = i.getAction();
         if (!Api.configured(c)) return;
+        if (WATCHDOG.equals(a) && !RingService.alive) RelayLink.note(c, "alarm 15 menit: layanan mati, dinyalakan lagi");
         if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)
                 || (WATCHDOG.equals(a) && !RingService.alive)) {
             try {

@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
         root.addView(dial, spaced(20));
         setContentView(scroll);
 
+        RelayLink.note(this, "aplikasi dibuka");
         Wake.register(this);  // once ntfy is installed, this links them without a tap
         handleSetupLink(getIntent());
         if (Api.configured(this)) RingService.start(this);

@@ -723,6 +723,10 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         except ValueError:
             return self.send(400, {"error": "body must be JSON"})
+        if self.path == "/phone-log":  # the app's connection log, sent on every reconnect: why rings got lost
+            for line in str(body.get("log", ""))[:10000].splitlines():
+                print("HP:", line, flush=True)
+            return self.send(200, {"ok": True})
         if self.path == "/push":  # the phone's wake-up address (Wake.java); an https URL only
             url = str(body.get("url", ""))
             if not re.fullmatch(r"https://[^\s/]+/\S*", url) or len(url) > 1000:

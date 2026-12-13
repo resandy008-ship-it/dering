@@ -50,6 +50,31 @@ final class RelayLink extends WebSocketListener {
     volatile Consumer<JSONObject> onSay;      // a sentence of Claude's reply, pushed as soon as it is written
     volatile Runnable onConnected;            // ask for calls that rang while we were away
     static volatile String state = "Belum tersambung";
+    /** What happened to the connection, with times, kept in a file so it survives the system killing the app.
+     *  Sent to the laptop on every reconnect, to see why rings got lost. */
+    static synchronized void note(Context c, String what) {
+        java.io.File f = new java.io.File(c.getFilesDir(), "koneksi.log");
+        String line = new java.text.SimpleDateFormat("dd/MM HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + what + "\n";
+        try {
+            if (f.length() > 8000) f.delete();  // shortcut: drops old lines when it grows, fine for a debug log
+            java.io.FileOutputStream o = new java.io.FileOutputStream(f, true);
+            o.write(line.getBytes(StandardCharsets.UTF_8));
+            o.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** The log so far, emptied. */
+    static synchronized String takeHistory(Context c) {
+        java.io.File f = new java.io.File(c.getFilesDir(), "koneksi.log");
+        try {
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            f.delete();
+            return s.trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
 
     private RelayLink(Context app) {
         this.app = app;
@@ -83,6 +108,7 @@ final class RelayLink extends WebSocketListener {
                 @Override
                 public void onAvailable(Network n) {
                     if (first) { first = false; return; }
+                    note(app, "jaringan berganti, menyambung ulang");
                     reset();
                 }
             });
@@ -149,6 +175,7 @@ final class RelayLink extends WebSocketListener {
     public void onOpen(WebSocket ws, Response response) {
         lastPong = System.currentTimeMillis();
         state = "Tersambung lewat relay";
+        note(app, "tersambung ke relay");
         Runnable r = onConnected;
         if (r != null) new Thread(r).start();
     }
@@ -179,6 +206,22 @@ final class RelayLink extends WebSocketListener {
         }
     }
 
+    /** Why the phone may have no internet for us: no network, this app's network blocked, Data Saver, Doze. */
+    @SuppressWarnings("deprecation")
+    private String netState() {
+        try {
+            ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            String net = ni == null ? "tanpa jaringan" : ni.getTypeName() + " " + ni.getDetailedState();
+            String saver = cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ? ", penghemat data" : "";
+            android.os.PowerManager pm = app.getSystemService(android.os.PowerManager.class);
+            return net + saver + (pm.isDeviceIdleMode() ? ", doze" : "") + (pm.isPowerSaveMode() ? ", hemat daya" : "")
+                    + (pm.isIgnoringBatteryOptimizations(app.getPackageName()) ? "" : ", dioptimasi baterai");
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
     @Override
     public void onClosed(WebSocket ws, int code, String reason) {
         dropped(ws, "relay menutup koneksi");
@@ -194,6 +237,7 @@ final class RelayLink extends WebSocketListener {
             if (sock != ws) return;
             sock = null;
         }
+        if (!why.equals(state)) note(app, "putus: " + why + " [" + netState() + "]");  // not every 5 s retry
         state = why;
         for (BlockingQueue<JSONObject> q : waiting.values()) {
             try { q.offer(new JSONObject().put("error", why)); } catch (Exception ignored) {}

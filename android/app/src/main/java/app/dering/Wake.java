@@ -58,6 +58,7 @@ public class Wake extends PushService {
     @Override
     public void onMessage(PushMessage m, String instance) {
         if (!Api.configured(this)) return;
+        RelayLink.note(this, "sinyal bangun dari ntfy, layanan " + (RingService.alive ? "hidup" : "mati"));
         try {
             if (!RingService.alive) RingService.start(this);
             else if (Api.relay(this)) RelayLink.get(this).check();
