@@ -10,7 +10,7 @@ DERING_WEBHOOK, DERING_CONTEXT_URL (GET, plain text given to Claude at call star
 DERING_PROMPT (extra instructions), DERING_MODEL (haiku),
 DERING_RELAY (relay URL: the phone reaches this laptop from anywhere, sealed end to end; see pair.py).
 """
-import base64, collections, concurrent.futures, json, os, re, secrets, shutil, socket, subprocess, threading, time, urllib.request, uuid
+import base64, collections, concurrent.futures, html, json, os, re, secrets, shutil, socket, subprocess, threading, time, urllib.parse, urllib.request, uuid, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -18,8 +18,9 @@ import pair
 import qr
 
 HERE = Path(__file__).parent
-if (HERE / ".env").exists():  # KEY=value lines; variables already set win
-    for _line in (HERE / ".env").read_text(encoding="utf-8").splitlines():
+ENV_FILE = HERE / ".env"
+if ENV_FILE.exists():  # KEY=value lines; variables already set win
+    for _line in ENV_FILE.read_text(encoding="utf-8").splitlines():
         _k, _eq, _v = _line.strip().partition("=")
         if _eq and not _k.startswith("#") and not os.environ.get(_k.strip()):
             os.environ[_k.strip()] = _v.strip().strip('"')
@@ -534,18 +535,88 @@ def lan_ip():
         s.close()
 
 
-def pair_page():
-    link = pair.setup_link(RELAY, PAIR)
-    return f"""<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Sambungkan HP</title>
-<meta http-equiv="Cache-Control" content="no-store"><style>
+def page_top(title):
+    return f"""<!doctype html><html lang="id"><head><meta charset="utf-8"><title>{title}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-store"><style>
 body{{font:18px system-ui,sans-serif;background:linear-gradient(#141D33,#0B1220 60%);min-height:100vh;margin:0;color:#F2F5FA;display:flex;flex-direction:column;align-items:center;padding:40px 24px;box-sizing:border-box}}
 h1{{margin:12px 0 4px;font-weight:600}} ol{{max-width:560px;line-height:1.7;color:#c9d2e3}} .qr{{background:#fff;padding:14px;border-radius:20px;margin:20px}}
-b{{color:#F2F5FA}} small{{color:#8C97AD;max-width:560px;text-align:center}}</style></head><body>
+b{{color:#F2F5FA}} small{{color:#8C97AD;max-width:560px;text-align:center}} a{{color:#5B9DFF}}
+form{{width:100%;max-width:560px}} label{{display:block;margin:22px 0 6px;font-weight:600}} p{{color:#c9d2e3;margin:6px 0;font-size:16px;line-height:1.5}}
+input{{width:100%;box-sizing:border-box;font:inherit;padding:12px 14px;border-radius:12px;border:1px solid #2a3654;background:#141D33;color:#F2F5FA}}
+button{{margin-top:28px;width:100%;font:inherit;font-weight:600;padding:14px;border:0;border-radius:12px;background:#5B9DFF;color:#0B1220;cursor:pointer}}
+.err{{color:#ff8a8a}} .ok{{color:#2fbf71}}</style></head><body>
 <svg width="64" height="64" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="54" fill="#141D33"/>
 <g fill="none" stroke-linecap="round"><path d="M33,51 A24,24 0 0,0 57,75" stroke="#F2F5FA" stroke-width="9"/>
 <path d="M57,39 A12,12 0 0,1 69,51" stroke="#5B9DFF" stroke-width="4"/><path d="M57,31 A20,20 0 0,1 77,51" stroke="#5B9DFF" stroke-opacity=".6" stroke-width="4"/></g>
 <circle cx="57" cy="51" r="5" fill="#5B9DFF"/></svg>
-<h1>Sambungkan HP ke Dering</h1>
+<h1>{title}</h1>"""
+
+
+DEPLOY_RELAY = "https://deploy.workers.cloudflare.com/?url=https://github.com/resandy008-ship-it/dering/tree/main/worker"
+SETUP_NONCE = secrets.token_urlsafe(16)  # in the setup form: another web page cannot post settings to this laptop
+
+
+def setup_page(note=""):
+    has_key = bool(gemini_key())
+    brain = ("Claude Code ditemukan di laptop ini, jadi Claude yang bicara di telepon. Kunci Gemini tetap dipakai untuk "
+             "mengubah suaramu jadi teks." if BRAIN == "claude" else
+             "Gemini yang bicara di telepon dan mengubah suaramu jadi teks. Satu kunci gratis cukup untuk semuanya.")
+    return page_top("Siapkan Dering") + f"""
+<form method="post" action="/setup"><input type="hidden" name="nonce" value="{SETUP_NONCE}">
+{note}
+<label for="key">1. Kunci Gemini {'<span class="ok">tersimpan ✓</span>' if has_key else ''}</label>
+<p>{brain} Buat kuncinya gratis di <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>,
+lalu tempel di sini.</p>
+<input id="key" name="key" type="password" autocomplete="off" placeholder="{'Kosongkan untuk memakai kunci yang tersimpan' if has_key else 'AIza...'}">
+<label for="relay">2. Alamat relay {'<span class="ok">tersimpan ✓</span>' if RELAY else ''}</label>
+<p>Supaya HP bisa ditelepon dari mana saja. Pasang relay milikmu sendiri, gratis, di akun Cloudflare-mu:
+<a href="{DEPLOY_RELAY}" target="_blank" rel="noopener">Deploy ke Cloudflare</a>. Setelah selesai, salin alamat
+<b>https://….workers.dev</b> yang muncul dan tempel di sini.</p>
+<input id="relay" name="relay" type="url" placeholder="https://dering-relay.namamu.workers.dev" value="{html.escape(RELAY)}">
+<button>Simpan</button></form>
+<small style="margin-top:24px">Semua tersimpan di file .env di laptop ini saja.</small></body></html>"""
+
+
+def save_settings(values):
+    """Keep settings in .env (other lines stay) and use them right away."""
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    lines = [ln for ln in lines if ln.partition("=")[0].strip() not in values] + [f"{k}={v}" for k, v in values.items()]
+    ENV_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.environ.update(values)
+
+
+def gemini_key_works(k):
+    try:
+        urllib.request.urlopen(urllib.request.Request("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
+                                                      headers={"x-goog-api-key": k}), timeout=15).close()
+        return True
+    except Exception:
+        return False
+
+
+def setup(form):
+    """POST /setup: returns the page to show, or None when it is done and the browser should go to pairing."""
+    global RELAY, PAIR
+    key, relay = form.get("key", "").strip(), form.get("relay", "").strip().rstrip("/")
+    if key and not gemini_key_works(key):
+        return setup_page('<p class="err">Kunci Gemini itu ditolak Google. Salin ulang dari aistudio.google.com/apikey.</p>')
+    if relay and not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[\w./-]*)?", relay):
+        return setup_page('<p class="err">Alamat relay harus diawali https://, misalnya https://dering-relay.namamu.workers.dev</p>')
+    if relay and LINK and relay != RELAY:
+        save_settings({"DERING_RELAY": relay})
+        return setup_page('<p class="err">Relay baru tersimpan. Tutup Dering lalu buka lagi supaya relay baru dipakai.</p>')
+    save_settings({k: v for k, v in (("GEMINI_API_KEY", key), ("DERING_RELAY", relay)) if v})
+    if relay and not LINK:
+        RELAY, PAIR = relay, pair.pairing(HERE / ".pair.json")
+        start_link()
+    if not gemini_key() or not RELAY:
+        return setup_page('<p class="ok">Tersimpan. Lengkapi yang belum terisi.</p>')
+    return None
+
+
+def pair_page():
+    link = pair.setup_link(RELAY, PAIR)
+    return page_top("Sambungkan HP ke Dering") + f"""
 <div class="qr">{qr.svg(link, 7)}</div>
 <ol><li>Pasang aplikasi Dering di HP.</li>
 <li>Buka aplikasinya, ketuk <b>Scan QR dari laptop</b>, lalu arahkan ke kode ini.</li>
@@ -590,9 +661,13 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/events") and local:
             after = int(self.path.partition("after=")[2] or 0)
             return self.send(200, [e for e in list(EVENTS) if e["n"] > after])
+        if self.path == "/setup" and local:  # first run: the Gemini key and the relay, typed by the user at this laptop
+            return self.send(200, setup_page().encode(), "text/html; charset=utf-8")
         if self.path == "/pair":  # the QR the phone scans to pair: for someone sitting at this laptop only
-            if not (RELAY and local):  # the Host check stops a web page from reading it through DNS rebinding
+            if not local:  # the Host check stops a web page from reading it through DNS rebinding
                 return self.send(404, {"error": "not found"})
+            if not RELAY:
+                return self.redirect("/setup")
             return self.send(200, pair_page().encode(), "text/html; charset=utf-8")
         if not self.authed():
             return
@@ -612,7 +687,20 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, public(c)) if c else self.send(404, {"error": "no such call"})
         self.send(404, {"error": "not found"})
 
+    def redirect(self, to):
+        self.send_response(303)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
+        local = self.client_address[0] == "127.0.0.1" and self.headers.get("Host") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+        if self.path == "/setup" and local:
+            form = dict(urllib.parse.parse_qsl(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 10_000)).decode()))
+            if not secrets.compare_digest(form.get("nonce", ""), SETUP_NONCE):
+                return self.send(403, setup_page('<p class="err">Halaman ini sudah lama. Coba lagi.</p>').encode(), "text/html; charset=utf-8")
+            page = setup(form)
+            return self.redirect("/pair") if page is None else self.send(200, page.encode(), "text/html; charset=utf-8")
         if not self.authed():
             return
         try:
@@ -689,11 +777,20 @@ class H(BaseHTTPRequestHandler):
         pass
 
 
+def start_link():
+    global LINK
+    LINK = pair.Laptop(RELAY, PAIR, f"http://127.0.0.1:{PORT}", TOKEN, ringing, mcp)
+    threading.Thread(target=LINK.run_forever, daemon=True).start()
+    print(f"through relay {RELAY}", flush=True)
+
+
 if __name__ == "__main__":
     print(f"Dering on http://127.0.0.1:{PORT}/?t={TOKEN}", flush=True)
     srv = ThreadingHTTPServer((HOST, PORT), H)
     if RELAY:
-        LINK = pair.Laptop(RELAY, PAIR, f"http://127.0.0.1:{srv.server_port}", TOKEN, ringing, mcp)
-        threading.Thread(target=LINK.run_forever, daemon=True).start()
-        print(f"through relay {RELAY}", flush=True)
+        start_link()
+    if not gemini_key() or not RELAY:  # first run: the browser opens the setup page (once, not on every restart)
+        print(f"Setup: http://127.0.0.1:{PORT}/setup", flush=True)
+        if not os.environ.get("DERING_RESTARTED"):
+            webbrowser.open(f"http://127.0.0.1:{PORT}/setup")
     srv.serve_forever()

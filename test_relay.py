@@ -1,6 +1,7 @@
 """python test_relay.py: phone <-> relay <-> laptop, sealed, with a fake Claude (no tokens).
 The relay here is a Python stand-in that forwards frames exactly like worker/src/index.js."""
 import json, os, re, socketserver, tempfile, threading, time
+import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -158,3 +159,34 @@ st, page = get_pair(f"127.0.0.1:{srv.server_port}")
 assert st == 200 and "<svg" in page and "Sambungkan" in page, st
 assert get_pair(f"evil.example:{srv.server_port}")[0] == 404
 print("pair page ok")
+
+# first-run setup: only from this laptop, only with the form's nonce, keys go to .env
+server.ENV_FILE = Path(tempfile.mkdtemp()) / ".env"
+server.gemini_key_works = lambda k: k == "good-key"
+server.LINK = None
+started = []
+server.start_link = lambda: started.append(server.RELAY)
+
+
+def post_setup(host, fields):
+    con = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+    con.request("POST", "/setup", urllib.parse.urlencode(fields),
+                {"Host": host, "Content-Type": "application/x-www-form-urlencoded"})
+    r = con.getresponse()
+    return r.status, r.getheader("Location"), r.read().decode()
+
+
+me = f"127.0.0.1:{srv.server_port}"
+assert post_setup(f"evil.example:{srv.server_port}", {"nonce": server.SETUP_NONCE})[0] == 401  # not local: token needed
+assert post_setup(me, {"nonce": "wrong", "relay": "https://x.workers.dev"})[0] == 403
+st, _, page = post_setup(me, {"nonce": server.SETUP_NONCE, "key": "bad-key"})
+assert st == 200 and "ditolak" in page and not server.ENV_FILE.exists()
+st, _, page = post_setup(me, {"nonce": server.SETUP_NONCE, "relay": "http://plain.example"})
+assert st == 200 and "https://" in page and not server.ENV_FILE.exists()
+os.environ.pop("GEMINI_API_KEY", None)
+st, where, _ = post_setup(me, {"nonce": server.SETUP_NONCE, "key": "good-key", "relay": "https://dering-relay.x.workers.dev/"})
+assert st == 303 and where == "/pair", (st, where)
+env = server.ENV_FILE.read_text()
+assert "GEMINI_API_KEY=good-key" in env and "DERING_RELAY=https://dering-relay.x.workers.dev\n" in env, env
+assert started == ["https://dering-relay.x.workers.dev"] and server.RELAY == started[0]
+print("setup ok")
