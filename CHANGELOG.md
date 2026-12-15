@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `calls.log`: every agent call, rung or held with the reason, kept across restarts.
+
 ## 1.10
 
 - The app speaks English too: it follows the phone's language, or pick Bahasa Indonesia or English in Settings.

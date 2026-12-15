@@ -25,6 +25,7 @@ import server  # noqa: E402  (env must be set first)
 import tempfile as _tmp, pathlib as _pl  # noqa: E402
 _sandbox = _pl.Path(_tmp.mkdtemp())  # never the real phone: its Firebase token in .fcm would ring it
 server.BELL_FILE = _sandbox / ".bell"
+server.CALLS_LOG = _sandbox / "calls.log"
 server.FCM_FILE, server.PUSH_FILE, server.NTFY_FILE, server.ANSWERS = (_sandbox / ".fcm", _sandbox / ".push",
                                                                      _sandbox / ".ntfy-topic", _sandbox / "answers")
 server.PAUSE = 0  # no pause after the many declined test calls; tested on its own
@@ -187,6 +188,9 @@ assert server.new_call("Ada yang login ke akun Instagram dari Rusia", by="agent"
 server.night = lambda t: True
 verdict.update(kind="deadline")
 assert "jam tenang" in server.new_call("Tenggat jam 9 pagi", by="agent")["held"]
+log = server.CALLS_LOG.read_text(encoding="utf-8")  # every decision is kept on disk, held ones with the reason
+assert "Login bisa nanti.): Sesi menunggu login Google" in log and "BERDERING: Klien di chat minta harga" in log
+assert "jam tenang" in log.splitlines()[-1], log
 verdict.clear()
 server.RANG_AT.clear()
 server.night = real_night

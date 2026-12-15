@@ -3,6 +3,9 @@
 Mulai dari sini: buka `http://127.0.0.1:8790/live` di laptop, lalu tekan **Telepon tes ke HP** di
 `http://127.0.0.1:8790/pair`. Halaman itu menampilkan tiap langkah telepon dan di mana ia berhenti.
 
+Lama tidak ada telepon? Buka `calls.log` di folder Dering: tiap telepon dari agent tercatat di sana, berdering
+atau ditahan beserta alasannya (penyaring, jam tenang, jeda). Catatan ini tetap ada walau laptop mati atau restart.
+
 ## HP tidak berdering
 
 Periksa berurutan:

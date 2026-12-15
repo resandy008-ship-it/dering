@@ -490,6 +490,17 @@ GAP = int(os.environ.get("DERING_GAP_SECONDS", 1800))  # at most one call per 30
 PER_DAY = int(os.environ.get("DERING_CALLS_PER_DAY", 6))  # ... and 6 a day; security, money and crisis go past both
 RANG_AT = []  # shortcut: in memory, a restart resets the cap; keep it in a file if restarts become frequent
 HELD = []  # what did not ring: told on the next call that does
+CALLS_LOG = HERE / "calls.log"  # every agent call: rang or held and why, kept across restarts ("why no call yesterday?")
+
+
+def note_call(text, held, test):
+    line = (time.strftime("%d/%m %H:%M ") + ("TES " if test else "") + (f"DITAHAN ({held})" if held else "BERDERING")
+            + ": " + text.split("\n")[0][:200] + "\n")
+    try:
+        with open(CALLS_LOG, "a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
 JUDGE = """You decide whether to phone the owner (a busy student who runs a small agency) about the message below.
 Ring only if ALL three hold:
 1. Only he can do it: no AI deputy or the AI itself can decide or work around it.
@@ -555,6 +566,8 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
     trace(c, "ring", f"Laporan masuk{' (tes)' if test else ''}: {text}" if by == "agent" else "Bos menelepon Claude dari HP")
     if why:
         trace(c, "gate", f"Penyaring menilai ini keputusan bos: {why}")
+    if by == "agent":
+        note_call(text, held, test)
     if held:
         HELD[:] = HELD[-9:] + [(now, text.split("\n")[0][:200])]
         trace(c, "end", "Tidak berdering: " + held)
