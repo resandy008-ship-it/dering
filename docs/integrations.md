@@ -88,6 +88,14 @@ The pairing page (`http://127.0.0.1:8790/pair`) shows a **connector** address of
 In Claude: Settings > Connectors > Add custom connector, paste the address. Then ask, for example, "call me on
 Dering and ask what I want for lunch". Any MCP client that speaks HTTP can use the same address.
 
+For apps that only start local (stdio) MCP servers, such as Claude Desktop or Cursor, run `mcp_stdio.py` with the
+same address in `DERING_MCP_URL`:
+
+```json
+{"mcpServers": {"dering": {"command": "python", "args": ["C:/path/to/dering/mcp_stdio.py"],
+                           "env": {"DERING_MCP_URL": "https://<your relay>/mcp/<room>/<secret>"}}}}
+```
+
 Good to know:
 
 - **Anyone with that address can ring your phone.** It is a secret link, not a login. Keep it private.
