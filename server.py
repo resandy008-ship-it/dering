@@ -242,7 +242,9 @@ def call_prompt(call, name):
     ctx = context()
     trace(call, "claude", f"{name} disiapkan selama HP berdering, membaca {len(ctx):,} karakter konteks".replace(",", "."))
     return (SYSTEM + (f"\nCurrent state of the user's systems:\n{ctx}\n" if ctx else "")
-            + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n"))
+            + (f"\nYou are calling the user with this report:\n{call['text']}\n" if call["text"] else "\nThe user called you.\n")
+            + (f"\nThis call rang for one reason: {call['why']}\nOpen with exactly that and its decision. Leave the report's other "
+               "items out unless the user asks; never turn them into questions.\n" if call.get("why") else ""))
 
 
 class GeminiSession:
@@ -425,7 +427,7 @@ def transcribe(pcm):
         req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model.strip()}:generateContent",
                                      body, {"Content-Type": "application/json", "X-Goog-Api-Key": gemini_key()})
         try:
-            with urllib.request.urlopen(req, timeout=6) as r:
+            with urllib.request.urlopen(req, timeout=12) as r:  # 6 s lost every turn of a call when Gemini was slow (2026-12-16)
                 out = json.load(r)
             cand = (out.get("candidates") or [{}])[0]  # silence can come back with no content at all
             return "".join(p.get("text", "") for p in cand.get("content", {}).get("parts", [])).strip()
@@ -525,13 +527,15 @@ def night(t):
     return (h >= a or h < b) if a > b else a <= h < b
 
 
-def gate(text, now):
-    """None when this call may ring, else why it does not."""
+def gate(text, now, why=None):
+    """None when this call may ring, else why it does not. why (a list) gets the reason it rings, for the opening."""
     rules = os.environ.get("DERING_RULES", "").strip()  # the owner's own words, e.g. "a client asking a price always rings"
     v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:],
                                  rules=f"\nThe owner's own rules, which win over the above:\n{rules}" if rules else ""))
     if v and v.get("ring") is not True:  # no answer from Gemini: let it through, the cap still holds
         return "bisa menunggu: " + str(v.get("loss") or "tidak ada yang hilang kalau menunggu")
+    if v and why is not None and v.get("loss"):
+        why.append(str(v["loss"]))
     if v.get("kind") in ("security", "money", "crisis"):
         return None
     if night(now):
@@ -550,14 +554,16 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
             held = ("telepon sebelumnya tidak dijawab, HP diam sampai "
                     + time.strftime("%H:%M", time.localtime(QUIET["until"])))
         elif GATE:
-            held = gate(text, now)
+            loss = []
+            held = gate(text, now, loss)
+            why = why or (loss[0] if loss and not held else "")
         if not held and GATE:
             RANG_AT.append(now)
             if HELD:  # one call carries everything that waited
                 text += "\n\nJuga menunggu, tidak ditelepon tadi:\n" + "\n".join(
                     time.strftime("%H:%M ", time.localtime(t)) + x for t, x in HELD)
                 HELD.clear()
-    c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "source": source,
+    c = {"id": uuid.uuid4().hex[:8], "ref": ref, "text": text, "test": test, "source": source, "why": why,
          "state": "missed" if held else "ringing" if by == "agent" else "live", "held": held,
          "by": by, "at": time.time(), "log": [], "ready": threading.Event(),
          "voice": concurrent.futures.ThreadPoolExecutor(1), "spoken": collections.deque(maxlen=6)}

@@ -178,9 +178,10 @@ g1 = server.new_call("Sesi menunggu login Google", by="agent")
 assert g1["state"] == "missed" and "Login bisa nanti" in g1["held"] and server.HELD, g1["held"]
 assert "own rules" in seen[-1] and "selalu ditelepon" in seen[-1]
 del os.environ["DERING_RULES"]
-verdict.update(ring=True, kind="person_waiting")
+verdict.update(ring=True, kind="person_waiting", loss="Klien pergi kalau harga tidak dijawab sekarang.")
 g2 = server.new_call("Klien di chat minta harga sekarang", by="agent")
 assert g2["state"] == "ringing" and "login Google" in g2["text"] and not server.HELD
+assert "rang for one reason: Klien pergi" in server.call_prompt(g2, "Claude")  # the opening is why it rang, not the whole report
 g3 = server.new_call("Lead lain menunggu", by="agent")
 assert g3["state"] == "missed" and "30 menit" in g3["held"]
 verdict.update(kind="security")
