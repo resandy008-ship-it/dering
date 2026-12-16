@@ -16,6 +16,8 @@ would actually cost something.
 
 [▶ Watch it with sound (43 s)](docs/demo.mp4) · an illustration of a real call
 
+[▶ The 3-minute story: why I built it and how it works (YouTube)](https://youtu.be/327wtfEbgqU)
+
 Version 1.9 · Android 8.1+ · Apache-2.0
 
 | Honest requirements | |

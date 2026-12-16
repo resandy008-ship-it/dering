@@ -11,6 +11,8 @@ yang menelepon.
 
 [▶ Tonton dengan suara (43 detik)](docs/demo.mp4) · ilustrasi dari telepon sungguhan
 
+[▶ Cerita 3 menit: kenapa Dering dibuat dan cara kerjanya (YouTube, bahasa Inggris)](https://youtu.be/327wtfEbgqU)
+
 - **Telepon, bukan chat.** Layar panggilan penuh di atas layar kunci, geser untuk angkat, suara di speaker telinga,
   layar mati saat HP di telinga. Kamu bisa memotong AI saat ia bicara.
 - **Milikmu sendiri, gratis.** Tanpa pulsa, tanpa nomor telepon, tanpa akun di server kami: server kecil di laptopmu,
