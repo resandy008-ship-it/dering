@@ -18,7 +18,9 @@ would actually cost something.
 
 [▶ The 3-minute story: why I built it and how it works (YouTube)](https://youtu.be/327wtfEbgqU)
 
-Version 1.9 · Android 8.1+ · Apache-2.0
+Updates from GitHub, straight to the phone: [<img src="docs/badge_obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.dering%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresandy008-ship-it%2Fdering%22%2C%22author%22%3A%22resandy008-ship-it%22%2C%22name%22%3A%22Dering%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3A%20false%2C%20%5C%22apkFilterRegEx%5C%22%3A%20%5C%22Dering-.%2A%5C%5C%5C%5C.apk%5C%22%7D%22%7D)
+
+Version 1.10 · Android 8.1+ · Apache-2.0
 
 | Honest requirements | |
 |---|---|
@@ -57,7 +59,7 @@ to Cloudflare, typing the Gemini key, installing the app on the phone).
 
    [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/resandy008-ship-it/dering/tree/main/worker)
 
-3. **Phone:** install `Dering-1.9.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
+3. **Phone:** install `Dering-1.10.apk` from [Releases](../../releases/latest), tap **Scan QR dari laptop** and scan
    the code on the laptop (`Sambungkan HP.bat`, or `http://127.0.0.1:8790/pair`). Allow the microphone,
    notifications, full-screen calls and "no battery optimisation".
 4. **Done.** The phone now rings full screen when an agent calls, also with the screen off and Dering closed.

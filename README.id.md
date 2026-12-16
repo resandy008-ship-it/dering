@@ -21,7 +21,9 @@ yang menelepon.
 - **Bisa disambungkan ke apa saja.** Satu panggilan HTTP untuk menelepon dirimu, konektor (MCP) untuk Claude dan
   aplikasi AI lain, dan hook untuk Claude Code.
 
-Versi 1.9 · Android 8.1 ke atas · Lisensi Apache-2.0
+Pembaruan langsung dari GitHub ke HP: [<img src="docs/badge_obtainium.png" alt="Get it on Obtainium" height="48">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22app.dering%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fresandy008-ship-it%2Fdering%22%2C%22author%22%3A%22resandy008-ship-it%22%2C%22name%22%3A%22Dering%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3A%20false%2C%20%5C%22apkFilterRegEx%5C%22%3A%20%5C%22Dering-.%2A%5C%5C%5C%5C.apk%5C%22%7D%22%7D)
+
+Versi 1.10 · Android 8.1 ke atas · Lisensi Apache-2.0
 
 ![Cara kerja Dering: agent AI, laptop, relay, HP](docs/diagram.svg)
 
@@ -68,7 +70,7 @@ memasangnya sendiri. Biarkan jendelanya terbuka.
 - Klik **Deploy ke Cloudflare** dan ikuti langkahnya sampai selesai. Salin alamat `https://….workers.dev` yang
   muncul, lalu tempel di kolom relay.
 
-**3. Di HP.** Unduh `Dering-1.9.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
+**3. Di HP.** Unduh `Dering-1.10.apk` dari [Releases](../../releases/latest) dan pasang (Android akan bertanya soal
 "sumber tidak dikenal": izinkan untuk sekali ini). Buka Dering, ketuk **Scan QR dari laptop**, arahkan ke kode QR di
 layar laptop. Kode QR belum tampil? Klik dua kali `Sambungkan HP.bat`, atau buka `http://127.0.0.1:8790/pair`.
 Izinkan semua yang diminta: mikrofon, notifikasi, layar panggilan, baterai.
