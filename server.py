@@ -185,6 +185,7 @@ def gemini_json(q):
 WAIT_SECONDS = int(os.environ.get("DERING_WAIT_SECONDS", 150))
 ANSWERS = HERE / "answers"  # the user's answer on such a call, handed to the session on its next prompt
 WAITS, RUNG = {}, {}  # session -> its latest stop (a newer one cancels the older wait); session -> when we last rang
+LAST = {}  # session -> its report the gate judged last: a loop repeats its "still waiting" list every round
 
 
 def session_tail(transcript, since=0):
@@ -226,8 +227,9 @@ def waiting(session, transcript):
     if moved or not last.strip():
         return  # the user answered, or the session went on by itself
     RUNG[session] = time.time()
+    before, LAST[session] = LAST.get(session, ""), last[-1500:]
     c = new_call(f'Sesi Claude Code "{title}" berhenti dan menunggu kamu {WAIT_SECONDS // 60} menit. Pesan terakhirnya:\n'
-                 + last[-1500:], ref="sesi:" + session, source="mcp")  # the gate in new_call decides whether it rings
+                 + last[-1500:], ref="sesi:" + session, source="mcp", before=before)  # the gate in new_call decides
     while c["state"] in ("ringing", "live"):
         time.sleep(2)
     said = [f"{'Bos' if w == 'user' else 'Perintah'}: {x}" for w, x in c["log"] if w in ("user", "forward")]
@@ -513,7 +515,7 @@ Ring only if ALL three hold:
 3. You can state the loss and its time in one sentence ("X is lost by HH:MM if he does not act").
 NOT worth a call: a login or setup step, approving a draft or a reply (his deputy approves drafts), a lead who wrote
 and can get an answer in a few hours, a question offering options or a next step, a report, finished work, an idle
-AI session. When unsure: no.{rules}
+AI session. When unsure: no.{rules}{before}
 Now: {now}.
 Message:
 \"\"\"{text}\"\"\"
@@ -527,10 +529,14 @@ def night(t):
     return (h >= a or h < b) if a > b else a <= h < b
 
 
-def gate(text, now, why=None):
+def gate(text, now, why=None, before=""):
     """None when this call may ring, else why it does not. why (a list) gets the reason it rings, for the opening."""
     rules = os.environ.get("DERING_RULES", "").strip()  # the owner's own words, e.g. "a client asking a price always rings"
-    v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:],
+    if before:  # 17/12: a loop's standing "still waiting: client X (price awaits the owner)" rang hours later, already handled
+        before = ("\nThe same source's previous report, already judged:\n\"\"\"" + before[-2500:] + "\"\"\"\nOnly what is new or "
+                  "changed since then may ring. Items it repeats unchanged (a standing list of what is still pending) are not news: "
+                  "they were judged before and the owner may have handled them already.")
+    v = gemini_json(JUDGE.format(now=time.strftime("%A %H:%M", time.localtime(now)), text=text[-4000:], before=before,
                                  rules=f"\nThe owner's own rules, which win over the above:\n{rules}" if rules else ""))
     if v and v.get("ring") is not True:  # no answer from Gemini: let it through, the cap still holds
         return "bisa menunggu: " + str(v.get("loss") or "tidak ada yang hilang kalau menunggu")
@@ -547,7 +553,7 @@ def gate(text, now, why=None):
     return None
 
 
-def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
+def new_call(text="", ref=None, by="agent", test=False, why="", source="", before=""):
     now, held = time.time(), None
     if by == "agent" and not test:
         if now < QUIET["until"]:
@@ -555,7 +561,7 @@ def new_call(text="", ref=None, by="agent", test=False, why="", source=""):
                     + time.strftime("%H:%M", time.localtime(QUIET["until"])))
         elif GATE:
             loss = []
-            held = gate(text, now, loss)
+            held = gate(text, now, loss, before)
             why = why or (loss[0] if loss and not held else "")
         if not held and GATE:
             RANG_AT.append(now)

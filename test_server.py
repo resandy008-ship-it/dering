@@ -146,8 +146,8 @@ tr.write_text(_j.dumps({"type": "custom-title", "customTitle": "Cari klien"}) + 
 server.WAIT_SECONDS, server.ANSWERS = 0, d / "answers"
 real_gj, real_nc = server.gemini_json, server.new_call
 calls = []
-def fake_call(text, ref=None, why="", source="", **k):
-    c = {"id": "w1", "state": "missed" if "sess2" in ref else "ended", "text": text, "source": source,
+def fake_call(text, ref=None, why="", source="", before="", **k):
+    c = {"id": "w1", "state": "missed" if "sess2" in ref else "ended", "text": text, "source": source, "before": before,
          "log": [("user", "Bilang besok saya kabari"), ("claude", "Baik")]}
     calls.append(c)
     return c
@@ -159,6 +159,9 @@ server.waiting("sess1", str(tr))
 assert len(calls) == 1  # not twice within 15 minutes
 server.waiting("sess2", str(tr))
 assert len(calls) == 2 and not (d / "answers" / "sess2.md").exists()  # the gate held it: nothing goes back
+server.RUNG.clear()
+server.waiting("sess1", str(tr))  # the same report again: the gate gets the previous one, so a standing list is not news
+assert calls[-1].get("before") and "Dressmate" in calls[-1]["before"], calls[-1]
 st, _ = api("/waiting", {"session": ""})
 assert st in (400, 401)  # 401 when the test server is not on DERING_PORT (local only)
 server.gemini_json, server.new_call = real_gj, real_nc
@@ -177,6 +180,8 @@ verdict.update(ring=False, loss="Login bisa nanti.")
 g1 = server.new_call("Sesi menunggu login Google", by="agent")
 assert g1["state"] == "missed" and "Login bisa nanti" in g1["held"] and server.HELD, g1["held"]
 assert "own rules" in seen[-1] and "selalu ditelepon" in seen[-1]
+server.gate("Menunggu: harga Eveline", _t.time(), None, "Menunggu: harga Eveline")
+assert "previous report" in seen[-1] and "not news" in seen[-1]
 del os.environ["DERING_RULES"]
 verdict.update(ring=True, kind="person_waiting", loss="Klien pergi kalau harga tidak dijawab sekarang.")
 g2 = server.new_call("Klien di chat minta harga sekarang", by="agent")
