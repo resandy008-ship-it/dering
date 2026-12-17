@@ -19,6 +19,7 @@ session = re.sub(r"[^\w-]", "", h.get("session_id", ""))[:64]
 if h.get("hook_event_name") == "UserPromptSubmit":
     answer = HERE / "answers" / f"{session}.md"
     if session and answer.exists():
+        sys.stdout.reconfigure(encoding="utf-8")  # 17/12: a Chinese mishearing crashed cp1252 print, the answer was lost
         print(answer.read_text(encoding="utf-8"))  # added to the session's context
         answer.unlink()
     sys.exit(0)

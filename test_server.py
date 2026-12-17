@@ -155,6 +155,19 @@ server.new_call = fake_call
 server.waiting("sess1", str(tr))
 assert calls and calls[0]["source"] == "mcp" and "Cari klien" in calls[0]["text"], calls
 assert "besok saya kabari" in (d / "answers" / "sess1.md").read_text(encoding="utf-8")
+server.RUNG.clear()
+server.waiting("sess1", str(tr))  # a second call before the session's next prompt adds to the first
+assert (d / "answers" / "sess1.md").read_text(encoding="utf-8").count("besok saya kabari") == 2
+assert (d / "answers" / "sess1.md").read_text(encoding="utf-8").count("Bos menjawab") == 1
+import subprocess as _sp, shutil as _sh, sys as _sys  # the hook hands any language to the session, even on cp1252
+(d / "hooks").mkdir()
+_sh.copy(pathlib.Path(server.__file__).parent / "hooks" / "waiting.py", d / "hooks")  # its answers/ is then d / "answers"
+(d / "answers" / "sess1.md").write_text("Bos: 现今天", encoding="utf-8")
+_hk = _sp.run([_sys.executable, str(d / "hooks" / "waiting.py")], capture_output=True,
+              input=_j.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "sess1"}).encode(),
+              env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+assert _hk.returncode == 0 and "现今天".encode() in _hk.stdout and not (d / "answers" / "sess1.md").exists(), _hk.stderr
+calls.pop()  # the checks below count from the first call
 server.waiting("sess1", str(tr))
 assert len(calls) == 1  # not twice within 15 minutes
 server.waiting("sess2", str(tr))

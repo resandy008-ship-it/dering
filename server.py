@@ -47,7 +47,8 @@ Never say you will do it yourself. Never forward small talk or questions. Never 
 use only what this prompt and the user told you. A playful or long request (count to 1000, sing, a long list):
 do a short version in one breath and say so, instead of refusing. Name only people listed in this prompt, and do not suggest who should
 do a task unless asked. What the user says reaches you as a transcript that may be misheard or cut in two: if a line
-makes no sense or looks unfinished, ask briefly what they meant instead of guessing.
+makes no sense, looks unfinished, or is in another language or off topic, it was misheard: ask them to say it again
+instead of answering it.
 """ + os.environ.get("DERING_PROMPT", "")
 
 
@@ -235,8 +236,10 @@ def waiting(session, transcript):
     said = [f"{'Bos' if w == 'user' else 'Perintah'}: {x}" for w, x in c["log"] if w in ("user", "forward")]
     if c["state"] == "ended" and said:
         ANSWERS.mkdir(exist_ok=True)
-        (ANSWERS / f"{session}.md").write_text("Bos menjawab lewat telepon Dering saat sesi ini menunggu:\n" + "\n".join(said),
-                                              encoding="utf-8")
+        f = ANSWERS / f"{session}.md"  # appended: a second call before the session's next prompt used to overwrite the first
+        with open(f, "a", encoding="utf-8") as h:
+            h.write(("" if f.stat().st_size else "Bos menjawab lewat telepon Dering saat sesi ini menunggu:")
+                    + "\n" + time.strftime("(telepon %H:%M)\n") + "\n".join(said))
 
 
 def call_prompt(call, name):
@@ -398,6 +401,8 @@ def echo(heard, spoken):
 
 
 STT_MODELS = os.environ.get("DERING_STT_MODELS", "gemini-3.5-transcribe,gemini-transcribe-1").split(",")
+# 17/12: an Indonesian order came out as Chinese ("how is the weather today") and was lost
+STT_LANGUAGE = os.environ.get("DERING_LANGUAGE", "Indonesian or English")
 
 
 def gemini_key():
@@ -422,7 +427,8 @@ def transcribe(pcm):
             + b"data" + len(pcm).to_bytes(4, "little"))
     body = json.dumps({"contents": [{"parts": [
         {"inlineData": {"mimeType": "audio/wav", "data": base64.b64encode(head + pcm).decode()}},
-        {"text": "Transcribe this phone-call speech exactly, in the language spoken. Output only the words. "
+        {"text": "Transcribe this phone-call speech exactly, in the language spoken. The speaker almost always talks "
+                 f"{STT_LANGUAGE}: a short or unclear clip is that, never another language. Output only the words. "
                  "If there is no speech, output nothing."}]}]}).encode()
     err = None
     for model in STT_MODELS:
@@ -478,7 +484,8 @@ def split_forward(reply):
 def forward(call, text):
     url = os.environ.get("DERING_WEBHOOK")
     call["log"].append(("forward", text))
-    trace(call, "forward", ("Mode tes, TIDAK dikirim: " if call.get("test") else "Diteruskan ke kantor: ") + text)
+    trace(call, "forward", ("Mode tes, TIDAK dikirim: " if call.get("test") else "Diteruskan ke AI yang menelepon: "
+                                  if call.get("source") == "mcp" else "Diteruskan ke kantor: ") + text)
     if url and not call.get("test") and call.get("source") != "mcp":  # test: sends nothing; mcp: goes back to the AI app
         try:
             post_json(url, {"call": call["id"], "ref": call["ref"], "text": text})
@@ -514,7 +521,8 @@ Ring only if ALL three hold:
    harmed now; something public is wrong and visible.
 3. You can state the loss and its time in one sentence ("X is lost by HH:MM if he does not act").
 NOT worth a call: a login or setup step, approving a draft or a reply (his deputy approves drafts), a lead who wrote
-and can get an answer in a few hours, a question offering options or a next step, a report, finished work, an idle
+and can get an answer in a few hours, someone who only posted or commented in public (a thread, a post with many
+replies) and has not written to us directly: not a client yet, no price to decide until they message us, a question offering options or a next step, a report, finished work, an idle
 AI session. When unsure: no.{rules}{before}
 Now: {now}.
 Message:
